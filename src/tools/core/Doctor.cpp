@@ -1,6 +1,8 @@
 // PPet - 自检模块实现（见 Doctor.hpp）。
 #include <src/tools/core/Doctor.hpp>
 
+#include <src/tools/agent/DialoguePack.hpp>
+
 #include <src/tools/core/Config.hpp>
 #include <api/vendor/Json.hpp>
 
@@ -154,6 +156,38 @@ DoctorReport RunDoctor(const std::string& configPathArg,
         report.Add("配置文件", st, detail);
     }
 
+
+    // 2b) 外部台词包（US-012）：存在且可解析为 OK；存在但坏掉为 WARN；缺失为 OK（沿用内置库）。
+    {
+        const std::string configDir = fs::path(configPath).parent_path().string();
+        const std::string packPath =
+            (fs::path(configDir) / "dialogues" /
+             agent::DialoguePackFileNameForLanguage(store.config().language))
+                .string();
+        if (!fs::exists(packPath)) {
+            report.Add("台词包", DoctorCheck::Status::Ok,
+                       "未配置外部台词包，沿用内置台词库：" + packPath);
+        } else {
+            agent::PhraseBook book;
+            const agent::DialoguePackResult pack = agent::LoadDialoguePack(packPath, &book);
+            if (pack.usedExternal) {
+                std::string detail = "已加载 " + std::to_string(pack.loaded) + " 条：" + packPath;
+                if (!pack.Clean()) {
+                    detail += "（未知状态 " + std::to_string(pack.skippedState) + " 条、无效 " +
+                              std::to_string(pack.skippedInvalid) + " 条、超长 " +
+                              std::to_string(pack.truncatedText) + " 条、超量 " +
+                              std::to_string(pack.truncatedTotal) + " 条）";
+                }
+                report.Add("台词包", pack.Clean() ? DoctorCheck::Status::Ok
+                                                  : DoctorCheck::Status::Warn,
+                           detail);
+            } else {
+                report.Add("台词包", DoctorCheck::Status::Warn,
+                           "存在但不可用，已降级到内置台词库：" + pack.reason + "（" + packPath +
+                               "）");
+            }
+        }
+    }
     // 3) 模型文件存在性（当前模型 + 列表）。
     {
         std::vector<std::string> paths;

@@ -13,6 +13,7 @@
 #include <src/tools/core/IoError.hpp>
 #include <src/tools/core/Log.hpp>
 #include <src/tools/core/ModelNaming.hpp>
+#include <src/tools/core/Utf8.hpp>  // SanitizeUtf8 / SanitizeStrings（缺陷 2.1.5，US-012 提取为共享头）
 #include "nlohmann/json.hpp"
 
 namespace ppet {
@@ -56,54 +57,6 @@ bool AtomicReplace(const std::filesystem::path& stagedTmp,
     return !ec;
 }
 
-/// 把可能含非法 UTF-8 字节的字符串净化成合法 UTF-8（缺陷 2.1.5）。
-/// ModelNaming 故意按纯字节处理名字以兼容非法编码路径，但 nlohmann::json::dump
-/// 会对非法 UTF-8 抛 type_error.316。落盘前把无法解码的字节替换为 '?'，
-/// 保证序列化永不因编码问题崩溃；显示名不符时最多是乱码，不影响功能。
-std::string SanitizeUtf8(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    const auto* p = reinterpret_cast<const unsigned char*>(s.data());
-    const std::size_t n = s.size();
-    std::size_t i = 0;
-    while (i < n) {
-        const unsigned char c = p[i];
-        if (c < 0x80) {
-            out.push_back(static_cast<char>(c));
-            ++i;
-            continue;
-        }
-        std::size_t extra = 0;
-        if ((c & 0xE0) == 0xC0) extra = 1;
-        else if ((c & 0xF0) == 0xE0) extra = 2;
-        else if ((c & 0xF8) == 0xF0) extra = 3;
-        if (extra == 0 || i + extra >= n) {
-            out.push_back('?');
-            ++i;
-            continue;
-        }
-        bool ok = true;
-        for (std::size_t k = 1; k <= extra; ++k) {
-            if ((p[i + k] & 0xC0) != 0x80) { ok = false; break; }
-        }
-        if (!ok) {
-            out.push_back('?');
-            ++i;
-            continue;
-        }
-        out.append(reinterpret_cast<const char*>(p + i), extra + 1);
-        i += extra + 1;
-    }
-    return out;
-}
-
-/// 对字符串数组整体做 UTF-8 净化。
-std::vector<std::string> SanitizeStrings(const std::vector<std::string>& in) {
-    std::vector<std::string> out;
-    out.reserve(in.size());
-    for (const auto& s : in) out.push_back(SanitizeUtf8(s));
-    return out;
-}
 
 }  // namespace
 

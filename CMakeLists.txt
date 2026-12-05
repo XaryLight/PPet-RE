@@ -788,6 +788,8 @@ set(PPET_CORE_SOURCES
     src/tools/app/ModelLoader.cpp
     # 对话编排（US-005）：台词库/气泡状态机/说话边沿，纯逻辑可独立单测。
     src/tools/app/DialogueDirector.cpp
+    # 外部台词包（US-012）：<配置目录>/dialogues/<lang>.json 解析与降级。
+    src/tools/agent/DialoguePack.cpp
     # 托盘菜单树构建器（US-003）：纯逻辑，从 App 抽出，可独立单测。
     src/tools/app/TrayMenuBuilder.cpp
     # 交互式控制台：stdin 读取线程 + 命令执行器。
@@ -1216,6 +1218,7 @@ add_executable(ppet_doctor_test
     src/tools/core/Config.cpp
     src/tools/core/FileIO.cpp
     src/tools/core/Log.cpp
+    src/tools/agent/DialoguePack.cpp  # US-012：Doctor 的台词包检查项
 )
 target_include_directories(ppet_doctor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME doctor_unit
@@ -1528,6 +1531,12 @@ ppet_add_simple_test(model_loader
 ppet_add_simple_test(dialogue_director
     tools/dialogue_director_test.cpp
     src/tools/app/DialogueDirector.cpp)
+
+# US-012：外部台词包（JSON 解析 / 白名单校验 / 上限截断 / 非法 UTF-8 净化 / 降级）。
+ppet_add_simple_test(dialogue_pack
+    tools/dialogue_pack_test.cpp
+    src/tools/agent/DialoguePack.cpp
+    src/tools/core/FileIO.cpp)
 
 # US-006：窗口几何与拖拽编排（纯逻辑，复用 Math/WindowFit）。
 ppet_add_simple_test(window_placement

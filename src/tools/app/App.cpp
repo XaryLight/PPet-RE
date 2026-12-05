@@ -20,6 +20,7 @@
 #include <QLineEdit>
 #include <QString>
 
+#include <src/tools/agent/DialoguePack.hpp>
 #include <src/tools/app/ModelLoader.hpp>
 #include <src/tools/app/TrayMenuBuilder.hpp>
 #include <src/tools/core/AdaptiveFps.hpp>
@@ -400,6 +401,34 @@ bool App::Initialize(std::string& error) {
     }
 
     // 语言系统：对话编排器 DialogueDirector 已在构造时绑定默认台词库（US-005）。
+    // US-012：尝试用外部台词包覆盖内置库（<配置目录>/dialogues/<lang>.json）。
+    // 文件缺失 / JSON 错误都只降级回内置库，不影响启动；原因写进日志便于排查。
+    {
+        const std::string configDir =
+            std::filesystem::path(runtime_.configPath).parent_path().string();
+        agent::PhraseBook book;
+        const agent::DialoguePackResult pack = agent::LoadDialoguePack(
+            (std::filesystem::path(configDir) / "dialogues" /
+             agent::DialoguePackFileNameForLanguage(runtime_.configStore.config().language))
+                .string(),
+            &book);
+        if (pack.usedExternal) {
+            runtime_.dialogue.SetPhraseBook(std::move(book));
+            PPET_LOG_TAG("DIALOGUE", "已加载外部台词包：%s（%zu 条）", pack.path.c_str(),
+                         pack.loaded);
+            if (pack.warnLimitOnce) {
+                PPET_LOG_WARN("台词包超过 %zu 条上限，多余条目已丢弃\n",
+                              agent::kDialoguePackMaxPhrases);
+            }
+            if (pack.skippedState + pack.skippedInvalid + pack.truncatedText > 0) {
+                PPET_LOG_TAG("DIALOGUE", "台词包有 %zu 条未知状态、%zu 条无效、%zu 条超长被处理",
+                             pack.skippedState, pack.skippedInvalid, pack.truncatedText);
+            }
+        } else {
+            PPET_LOG_TAG("DIALOGUE", "未使用外部台词包（%s），沿用内置台词库",
+                         pack.reason.c_str());
+        }
+    }
 
     // --- 模型 ---
     const auto& cfg = runtime_.configStore.config();
