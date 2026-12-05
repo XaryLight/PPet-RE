@@ -50,25 +50,25 @@ public:
     /// 运行时兼容选项：由 main 解析 --safe-mode / --max-fps= 后调用，
     /// 须在 Initialize 之前，且只在出现对应参数时调用；覆盖配置文件但不写回。
     void SetSafeMode(bool on) {
-        safeModeOverride_ = on;
-        hasSafeModeOverride_ = true;
+        runtime_.safeModeOverride = on;
+        runtime_.hasSafeModeOverride = true;
     }
     void SetMaxFps(int fps) {
-        maxFpsOverride_ = fps;
-        hasMaxFpsOverride_ = true;
+        runtime_.maxFpsOverride = fps;
+        runtime_.hasMaxFpsOverride = true;
     }
 
     /// 界面语言覆盖（报告 4.1.5）：由 main 解析 --lang= 后调用，须在 Initialize 之前。
     /// 优先级：--lang 覆盖 > 配置文件显式语言 > 系统语言自动检测（可选）。
     void SetLanguageOverride(Language lang) {
-        languageOverride_ = lang;
-        hasLanguageOverride_ = true;
+        runtime_.languageOverride = lang;
+        runtime_.hasLanguageOverride = true;
     }
     /// 是否允许在配置未显式设置语言时按系统语言自动选择（默认开启）。
-    void SetAutoDetectLanguage(bool on) { autoDetectLanguage_ = on; }
+    void SetAutoDetectLanguage(bool on) { runtime_.autoDetectLanguage = on; }
 
     /// 分场景自适应帧率（报告 4.1.3）：默认开启，仅在窗口隐藏/最小化时降心跳帧率。
-    void SetAdaptiveFps(bool on) { adaptiveFpsEnabled_ = on; }
+    void SetAdaptiveFps(bool on) { render_.adaptiveFpsEnabled = on; }
 
 private:
     /// 加载指定路径的模型（精简版，只取字符串错误，不弹窗）。
@@ -163,107 +163,128 @@ private:
     /// 定义放在 AppConsole.cpp，避免 App.cpp 继续膨胀。
     std::string ExecuteConsoleCommand(const console::Command& cmd);
 
-    // --- 成员 ---
-    Window window_;
-    Tray tray_;
-    GlobalCursorTracker cursorTracker_;
-    ConfigStore configStore_;
-    ModelPtr model_;
-    Strings strings_;
-
-    /// 语言系统：对话编排（US-005 抽出台词库/气泡状态机/情绪/边沿检测）+ 口型同步。
-    /// 台词相关成员仅剩编排器与气泡显示缓存两个（PMX/VRM/Live2D 共用）。
-    app::DialogueDirector dialogue_;
-    agent::LipSync lipSync_;
-    std::string currentPhrase_;
-    /// 台词气泡窗口（默认跟随主窗口，不随 Qt GUI 置顶）。
-    /// 缺陷 2.4.7：用 unique_ptr 管理，避免裸 new/delete 在 Shutdown 双调用时泄漏/悬垂。
-    std::unique_ptr<BubbleWidget> bubble_;
-
-    std::string configPath_;
-    bool running_ = false;
-    bool showTool_ = true;
-    Language currentLanguage_ = Language::Chinese;
-    SettingsPanel settingsPanel_;
-    /// 调试/诊断面板（托盘菜单「模型诊断」打开）。
-    DebugPanel debugPanel_;
-
-    /// 交互式控制台：后台线程读 stdin，主循环 Poll() 执行命令。
-    Console console_;
-    bool consoleForce_ = false;
-    std::string consoleScript_;
-    float lastFrameTime_ = 0.0f;
-
-    /// 运行时兼容模式：跳过帧读回自检、把帧率上限压到 30，减少与
-    /// 第三方 overlay 注入层的交互面（GamePP / RTSS / MSI Afterburner 等）。
-    bool safeMode_ = false;
-    int configuredMaxFps_ = 60;
-    bool safeModeOverride_ = false;
-    bool hasSafeModeOverride_ = false;
-    int maxFpsOverride_ = 0;
-    bool hasMaxFpsOverride_ = false;
-    Language languageOverride_ = Language::Chinese;
-    bool hasLanguageOverride_ = false;
-    bool autoDetectLanguage_ = true;
-    bool adaptiveFpsEnabled_ = true;
-
-    /// 最近一次导入的模型包信息（单文件导入时为空），供诊断面板显示「来源」。
-    ModelPackage lastPackage_;
-    bool lastFromZip_ = false;
-
-    /// 最近一次加载的失败/警告信息，供诊断面板「错误与警告（详细）」显示。
-    ModelLoadError lastLoadError_;
-
-    /// 帧统计（供诊断面板的 FPS / 帧时）。
-    std::uint64_t frameCount_ = 0;
-    float frameMsSmoothed_ = 0.0f;
-
-    /// 帧缓冲像素证据：判断「是否真的出图」，不靠 draw calls / GL 错误猜。
-    bool hasFrameEvidence_ = false;
-    FramePixelStats lastFrameStats_;
-    std::uint64_t lastEvidenceFrame_ = 0;
-    /// 上一次写日志时的健康状态，用于只在状态翻转时记一条，避免刷日志。
-    bool lastEvidenceLoggedHealthy_ = true;
-    std::string lastPreviewPath_;
-    std::string lastEvidenceError_;
-
-    // 拖动状态：用「抓取点偏移」做绝对定位，避免增量算法的正反馈漂移。
+    // --- 成员（US-008 按职责归入三个内嵌结构体）---
     //
-    // 记 W = 窗口左上角（虚拟桌面坐标），L = 光标在窗口内的坐标，则全局光标
-    // G = W + L 恒成立（窗口移动会等量反向改变 L）。按下时记录抓取偏移 A = L0，
-    // 之后每次 mouse move 直接令 W' = W + L - A = G - A，窗口跟着光标走且不漂移。
-    bool dragging_ = false;
-    double dragGrabX_ = 0.0;
-    double dragGrabY_ = 0.0;
+    // 拆分前这些状态平铺在 App 里（55 个成员），任何方法都能随手读写，职责边界模糊。
+    // 现在按「运行时资源 / 渲染循环 / 界面交互状态」分组：读写某个状态前能立刻看出
+    // 它属于哪条职责线，新增状态也不容易放错位置。
 
-    /// 窗口内鼠标位置（窗口局部坐标）与有效性标记。
-    /// 用于全屏追踪不可用时的视线追踪兜底。
-    Vec2 windowCursor_{0.0f, 0.0f};
-    bool hasWindowCursor_ = false;
+    /// 运行时资源与启动期选项：窗口/托盘/模型/配置/插件等长生命周期对象，
+    /// 以及 main 通过 SetXxx 注入的启动覆盖项。
+    struct RuntimeState {
+        Window window;
+        Tray tray;
+        GlobalCursorTracker cursorTracker;
+        ConfigStore configStore;
+        ModelPtr model;
+        Strings strings;
 
-    /// 【Q2】当前窗口尺寸所代表的「渲染倍率」基准。配置变化时按
-    /// targetScale / appliedRenderScale_ 的比值增量调整窗口，避免累乘漂移。
-    /// 启动时初始化为 config.renderScale（见 Init 中窗口创建之后）。
-    float appliedRenderScale_ = 1.0f;
+        /// 语言系统：对话编排（US-005 抽出台词库/气泡状态机/情绪/边沿检测）+ 口型同步。
+        /// 台词相关成员仅剩编排器与气泡显示缓存两个（PMX/VRM/Live2D 共用）。
+        app::DialogueDirector dialogue;
+        agent::LipSync lipSync;
+        std::string currentPhrase;
+        /// 台词气泡窗口（默认跟随主窗口，不随 Qt GUI 置顶）。
+        /// 缺陷 2.4.7：用 unique_ptr 管理，避免裸 new/delete 在 Shutdown 双调用时泄漏/悬垂。
+        std::unique_ptr<BubbleWidget> bubble;
 
-    /// 插件管理器（需求 6）：注册内置插件、广播应用事件。
-    plugin::PluginManager pluginManager_;
+        std::string configPath;
+        bool running = false;
 
-    /// 窗口坐姿控制器（缺陷 4）：光标靠近前台窗口上边缘防抖坐下，窗口丢失站起。
-    model::WindowSittingController sittingController_;
+        /// 交互式控制台：后台线程读 stdin，主循环 Poll() 执行命令。
+        Console console;
+        bool consoleForce = false;
+        std::string consoleScript;
 
-    /// 应用启动时刻（steady_clock），用于给插件事件打时间戳。
-    std::chrono::steady_clock::time_point appStartTime_;
+        /// 运行时兼容模式：跳过帧读回自检、把帧率上限压到 30，减少与
+        /// 第三方 overlay 注入层的交互面（GamePP / RTSS / MSI Afterburner 等）。
+        bool safeMode = false;
+        int configuredMaxFps = 60;
+        bool safeModeOverride = false;
+        bool hasSafeModeOverride = false;
+        int maxFpsOverride = 0;
+        bool hasMaxFpsOverride = false;
+        Language languageOverride = Language::Chinese;
+        bool hasLanguageOverride = false;
+        bool autoDetectLanguage = true;
 
-    /// 上一次向插件广播「帧心跳」的时刻（需求 6：节流到约 1 秒一次）。
-    std::chrono::steady_clock::time_point lastPluginTick_;
+        /// 最近一次导入的模型包信息（单文件导入时为空），供诊断面板显示「来源」。
+        ModelPackage lastPackage;
+        bool lastFromZip = false;
 
-    // 「移动窗口」模式：临时关闭点击穿透，让平时鼠标穿透的窗口也能被拖动。
-    // 退出时按「当前配置」恢复穿透，不保存进入时的快照，避免覆盖用户中途的改动。
-    bool moveMode_ = false;
+        /// 最近一次加载的失败/警告信息，供诊断面板「错误与警告（详细）」显示。
+        ModelLoadError lastLoadError;
 
-    // 窗口是否真的被移动过（用于区分「用户拖动」与「程序设置位置」）。
-    bool windowMovedByUser_ = false;
+        /// 插件管理器（需求 6）：注册内置插件、广播应用事件。
+        plugin::PluginManager pluginManager;
+
+        /// 窗口坐姿控制器（缺陷 4）：光标靠近前台窗口上边缘防抖坐下，窗口丢失站起。
+        model::WindowSittingController sittingController;
+
+        /// 应用启动时刻（steady_clock），用于给插件事件打时间戳。
+        std::chrono::steady_clock::time_point appStartTime;
+
+        /// 上一次向插件广播「帧心跳」的时刻（需求 6：节流到约 1 秒一次）。
+        std::chrono::steady_clock::time_point lastPluginTick;
+    };
+    RuntimeState runtime_;
+
+    /// 渲染循环状态：帧统计、帧缓冲像素证据、渲染倍率与自适应帧率开关。
+    struct RenderLoopState {
+        float lastFrameTime = 0.0f;
+
+        /// 帧统计（供诊断面板的 FPS / 帧时）。
+        std::uint64_t frameCount = 0;
+        float frameMsSmoothed = 0.0f;
+
+        /// 帧缓冲像素证据：判断「是否真的出图」，不靠 draw calls / GL 错误猜。
+        bool hasFrameEvidence = false;
+        FramePixelStats lastFrameStats;
+        std::uint64_t lastEvidenceFrame = 0;
+        /// 上一次写日志时的健康状态，用于只在状态翻转时记一条，避免刷日志。
+        bool lastEvidenceLoggedHealthy = true;
+        std::string lastPreviewPath;
+        std::string lastEvidenceError;
+
+        /// 【Q2】当前窗口尺寸所代表的「渲染倍率」基准。配置变化时按
+        /// targetScale / appliedRenderScale 的比值增量调整窗口，避免累乘漂移。
+        /// 启动时初始化为 config.renderScale（见 Init 中窗口创建之后）。
+        float appliedRenderScale = 1.0f;
+
+        bool adaptiveFpsEnabled = true;
+    };
+    RenderLoopState render_;
+
+    /// 界面与交互状态：面板、拖拽、窗口内光标与「移动窗口」模式。
+    struct UiState {
+        bool showTool = true;
+        Language currentLanguage = Language::Chinese;
+        SettingsPanel settingsPanel;
+        /// 调试/诊断面板（托盘菜单「模型诊断」打开）。
+        DebugPanel debugPanel;
+
+        // 拖动状态：用「抓取点偏移」做绝对定位，避免增量算法的正反馈漂移。
+        //
+        // 记 W = 窗口左上角（虚拟桌面坐标），L = 光标在窗口内的坐标，则全局光标
+        // G = W + L 恒成立（窗口移动会等量反向改变 L）。按下时记录抓取偏移 A = L0，
+        // 之后每次 mouse move 直接令 W' = W + L - A = G - A，窗口跟着光标走且不漂移。
+        bool dragging = false;
+        double dragGrabX = 0.0;
+        double dragGrabY = 0.0;
+
+        /// 窗口内鼠标位置（窗口局部坐标）与有效性标记。
+        /// 用于全屏追踪不可用时的视线追踪兜底。
+        Vec2 windowCursor{0.0f, 0.0f};
+        bool hasWindowCursor = false;
+
+        // 「移动窗口」模式：临时关闭点击穿透，让平时鼠标穿透的窗口也能被拖动。
+        // 退出时按「当前配置」恢复穿透，不保存进入时的快照，避免覆盖用户中途的改动。
+        bool moveMode = false;
+
+        // 窗口是否真的被移动过（用于区分「用户拖动」与「程序设置位置」）。
+        bool windowMovedByUser = false;
+    };
+    UiState ui_;
 };
 
 }  // namespace ppet

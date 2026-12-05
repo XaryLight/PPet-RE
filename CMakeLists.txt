@@ -752,6 +752,14 @@ set(PPET_CORE_SOURCES
     src/tools/plugin/DynamicPluginLoader.cpp
     src/tools/model/Model.cpp
     src/tools/app/App.cpp
+    # US-008：App 按职责切分为多个 TU（共享约定见 AppInternal.hpp）。
+    #   App.cpp       生命周期 / 初始化 / 配置应用 / 台词口型 / 窗口几何
+    #   App.Model.cpp 模型缓存目录 / 加载编排 / 错误报告
+    #   App.Tray.cpp  托盘菜单重建 / 回调处理 / 模型切换 / 配置保存
+    #   App.Frame.cpp 渲染上下文 / 帧证据 / 输入 / 主循环分步 / 软限帧
+    src/tools/app/App.Model.cpp
+    src/tools/app/App.Tray.cpp
+    src/tools/app/App.Frame.cpp
     # 模型加载编排纯逻辑（US-004）：路径清理/错误分类/配置写回，可独立单测。
     src/tools/app/ModelLoader.cpp
     # 对话编排（US-005）：台词库/气泡状态机/说话边沿，纯逻辑可独立单测。

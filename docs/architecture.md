@@ -85,6 +85,41 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 `<build>/generated/src/tools/core/I18nStrings.inl`，代码里写
 `#include <src/tools/core/I18nStrings.inl>`，把生成目录加进 include 路径即可。
 
+## App 主控制器的职责切分（US-003 ~ US-008）
+
+`App` 曾是 1634 行、55 个平铺成员的 God Object。现在按「纯逻辑外提 + 编译单元切分 + 状态分组」三层收敛：
+
+**1. 纯逻辑外提**（都不碰 Qt / GL / 平台 API，可独立单测）
+
+| 模块 | 职责 | 单测 |
+| --- | --- | --- |
+| `app/TrayMenuBuilder.*` | 输入配置/Strings/UI 状态/表情列表 → `vector<TrayMenuItem>` | `tray_menu_builder_unit`（54 断言） |
+| `app/ModelLoader.*` | 路径清理、错误分类、警告构造、配置写回 | `model_loader_unit`（40 断言） |
+| `app/DialogueDirector.*` | 台词触发、气泡状态、说话边沿、情绪 | `dialogue_director_unit`（26 断言） |
+| `core/WindowPlacement.*` | 窗口钳制、拖拽增量、复位、DPI 缩放 | `window_placement_unit`（18 断言） |
+
+**2. 编译单元切分**（`App.cpp` 1515 → 653 行）
+
+| TU | 职责 |
+| --- | --- |
+| `App.cpp` | 生命周期 / `Initialize` / 配置应用 / 语言刷新 / 台词口型 / 窗口几何 / `Shutdown` |
+| `App.Model.cpp` | 模型缓存目录 / 加载编排 / 错误报告 |
+| `App.Tray.cpp` | 托盘菜单重建 / 回调处理 / 模型切换 / 配置保存 |
+| `App.Frame.cpp` | 渲染上下文 / 帧证据 / 输入 / 主循环分步（`StepFrameStart`/`StepScene`/`StepPanel`/`StepPacing`）/ `Run` |
+
+各 TU 共享的菜单 id 常量与 `MakeModelId` 集中在 `AppInternal.hpp`，避免重复定义漂移。
+`App::Run` 本体从 235 行降到 32 行，只保留分步调用顺序。
+
+**3. 状态分组**（`App.hpp` 顶层成员 55 → 3）
+
+| 内嵌结构 | 内容 |
+| --- | --- |
+| `RuntimeState runtime_` | 窗口/托盘/模型/配置/插件等长生命周期对象 + main 注入的启动覆盖项 |
+| `RenderLoopState render_` | 帧统计、帧缓冲像素证据、渲染倍率、自适应帧率开关 |
+| `UiState ui_` | 面板、拖拽状态、窗口内光标、「移动窗口」模式 |
+
+读写某个状态前能立刻看出它属于哪条职责线；新增状态也不容易放错位置。
+
 ## 为什么这样分
 
 | 目标 | 做法 |

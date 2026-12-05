@@ -2,7 +2,7 @@
 // 控制台指令执行器。
 //
 // 所有命令都在**渲染主线程**执行（由 App::ProcessInput -> Console::Poll 驱动），
-// 因此可以安全访问 model_ / configStore_ / 气泡窗口 / 托盘菜单等状态。
+// 因此可以安全访问 runtime_.model / runtime_.configStore / 气泡窗口 / 托盘菜单等状态。
 // stdin 读取在后台线程，只负责把字符串放进队列，不碰任何 App 状态。
 //
 // 输出约定（对齐用户给出的交互示例）：
@@ -32,12 +32,12 @@ namespace ppet {
 using namespace console_fmt;
 
 void App::SetConsoleOptions(bool force, std::string script) {
-    consoleForce_ = force;
-    consoleScript_ = std::move(script);
+    runtime_.consoleForce = force;
+    runtime_.consoleScript = std::move(script);
 }
 
 void App::SetupConsole() {
-    console_.SetHandler([this](const console::Command& cmd) -> std::string {
+    runtime_.console.SetHandler([this](const console::Command& cmd) -> std::string {
         std::string result;
         try {
             result = ExecuteConsoleCommand(cmd);
@@ -56,17 +56,17 @@ void App::SetupConsole() {
         return result;
     });
 
-    if (!consoleScript_.empty()) {
-        console_.SetEcho(false);  // 脚本模式：不回显命令，只打印结果
-        console_.SubmitScript(consoleScript_);
+    if (!runtime_.consoleScript.empty()) {
+        runtime_.console.SetEcho(false);  // 脚本模式：不回显命令，只打印结果
+        runtime_.console.SubmitScript(runtime_.consoleScript);
     }
-    console_.Start(consoleForce_);
+    runtime_.console.Start(runtime_.consoleForce);
 }
 
 std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
     const std::string& v = cmd.verb;
     const std::vector<std::string>& a = cmd.args;
-    AppConfig& cfg = configStore_.config();
+    AppConfig& cfg = runtime_.configStore.config();
 
     // ---------------------------------------------------------------- help
     if (v == "help" || v == "?") {
@@ -75,7 +75,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
 
     // ---------------------------------------------------------------- quit
     if (v == "quit" || v == "exit") {
-        running_ = false;
+        runtime_.running = false;
         return "Bye.";
     }
 
@@ -213,19 +213,19 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
 
     // ---------------------------------------------------------------- debug
     if (v == "debug" || v == "info") {
-        if (!model_) return "fail: 当前没有模型";
-        const ModelDebugInfo info = model_->DebugInfo();
+        if (!runtime_.model) return "fail: 当前没有模型";
+        const ModelDebugInfo info = runtime_.model->DebugInfo();
         // 采集 App 侧状态快照；分节渲染细节交给可单测的 console_fmt 模块。
         // 原先这里内联了约 105 行格式化代码，属 App 里最重的一块纯逻辑。
         DebugViewContext ctx;
         ctx.fallbackPath = cfg.modelPath;
-        ctx.resources = model_->RenderResources();
-        ctx.motionNames = model_->MotionNames();
-        ctx.expressionIds = model_->ExpressionPresetIds();
-        ctx.hasLoadError = !lastLoadError_.ok();
-        ctx.errorCategory = lastLoadError_.CategoryName();
-        ctx.errorSummary = lastLoadError_.summary;
-        ctx.errorDetails = lastLoadError_.details;
+        ctx.resources = runtime_.model->RenderResources();
+        ctx.motionNames = runtime_.model->MotionNames();
+        ctx.expressionIds = runtime_.model->ExpressionPresetIds();
+        ctx.hasLoadError = !runtime_.lastLoadError.ok();
+        ctx.errorCategory = runtime_.lastLoadError.CategoryName();
+        ctx.errorSummary = runtime_.lastLoadError.summary;
+        ctx.errorDetails = runtime_.lastLoadError.details;
         return FormatDebugInfo(info, a.empty() ? "all" : a[0], ctx);
     }
 
@@ -249,10 +249,10 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
             }
         }
         if (doDraw) {
-            if (!model_) {
+            if (!runtime_.model) {
                 os << "re draw -> fail: 当前没有模型\n";
             } else {
-                model_->ReloadRenderer();
+                runtime_.model->ReloadRenderer();
                 os << "re draw -> Success（下一帧重建 GPU 资源）\n";
             }
         }
@@ -261,7 +261,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
 
     // ---------------------------------------------------------------- action
     if (v == "action" || v == "motion") {
-        if (!model_) return "fail: 当前没有模型";
+        if (!runtime_.model) return "fail: 当前没有模型";
         if (a.empty()) {
             return "用法: action list | action <name|idx> do|stop | action stop | "
                    "action random | action touch [head|body|leg|left|right]";
@@ -270,7 +270,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         std::transform(first.begin(), first.end(), first.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (first == "list" || first == "ls") {
-            const std::vector<std::string> names = model_->MotionNames();
+            const std::vector<std::string> names = runtime_.model->MotionNames();
             if (names.empty()) return "当前模型没有可列出的动作。";
             std::vector<std::vector<std::string>> rows;
             for (std::size_t i = 0; i < names.size(); ++i) {
@@ -279,21 +279,21 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
             return console::FormatTable({"Idx", "Action"}, rows);
         }
         if (first == "stop") {
-            const bool ok = model_->StopMotion();
+            const bool ok = runtime_.model->StopMotion();
             if (ok) EmitPluginEvent(plugin::PluginEventKind::MotionStopped);
             return ok ? "Success: 已停止动作" : "fail: 停止动作失败";
         }
         // 需求 2：随机待机动作。
         if (first == "random") {
-            if (!model_) return "fail: 当前没有模型";
-            return model_->PlayRandomIdle() ? "Success: 随机待机动作"
+            if (!runtime_.model) return "fail: 当前没有模型";
+            return runtime_.model->PlayRandomIdle() ? "Success: 随机待机动作"
                                             : "fail: 没有可用待机动作";
         }
         // 需求 2：分区触摸（head/body/leg/left/right）。
         if (first == "touch") {
-            if (!model_) return "fail: 当前没有模型";
+            if (!runtime_.model) return "fail: 当前没有模型";
             const std::string region = a.size() > 1 ? a[1] : std::string("body");
-            const bool ok = model_->TriggerTouch(region);
+            const bool ok = runtime_.model->TriggerTouch(region);
             if (ok) EmitPluginEvent(plugin::PluginEventKind::Interaction,
                                     std::string(), {{"region", region}});
             return ok ? ("Success: 触摸 " + region) : ("fail: 触摸 " + region + " 失败");
@@ -303,7 +303,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         std::transform(lowerOption.begin(), lowerOption.end(), lowerOption.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (lowerOption == "stop") {
-            const bool ok = model_->StopMotion();
+            const bool ok = runtime_.model->StopMotion();
             if (ok) EmitPluginEvent(plugin::PluginEventKind::MotionStopped);
             return ok ? "Success: 已停止动作" : "fail: 停止动作失败";
         }
@@ -312,7 +312,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         }
         // 支持按索引调试动画：token 是纯数字且在范围内时映射成对应动作名，
         // 与 `action list` 展示的 Idx 列一致；否则按名字 / 模糊匹配。
-        const std::vector<std::string> motionNames = model_->MotionNames();
+        const std::vector<std::string> motionNames = runtime_.model->MotionNames();
         const auto target = console::ResolveMotionTarget(a[0], motionNames);
         if (!target.second) {
             return "fail: 动作索引 " + a[0] + " 越界（可用范围 0.." +
@@ -320,7 +320,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
                    "，用 action list 查看）";
         }
         const std::string& motionId = target.first;
-        if (model_->PlayMotion(motionId)) {
+        if (runtime_.model->PlayMotion(motionId)) {
             // 需求 6：广播「动作播放」事件，插件可据此联动（换表情/播台词等）。
             EmitPluginEvent(plugin::PluginEventKind::MotionPlayed, motionId);
             // 索引命中时回显「[idx] 名字」便于核对；名字命中时原样回显。
@@ -336,7 +336,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         if (a.empty()) return "用法: plugin list | plugin <enable|disable> <name>";
         const std::string sub = a[0];
         if (sub == "list") {
-            const auto status = pluginManager_.Status();
+            const auto status = runtime_.pluginManager.Status();
             if (status.empty()) return "当前没有已注册的插件。";
             std::vector<std::vector<std::string>> rows;
             for (const auto& kv : status) {
@@ -347,7 +347,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         if (sub == "enable" || sub == "disable") {
             if (a.size() < 2) return "用法: plugin <enable|disable> <name>";
             const bool want = (sub == "enable");
-            if (pluginManager_.SetEnabled(a[1], want)) {
+            if (runtime_.pluginManager.SetEnabled(a[1], want)) {
                 return "Success: 插件 " + a[1] + (want ? " 已启用" : " 已禁用");
             }
             return "fail: 找不到插件 " + a[1] + "（用 plugin list 查看）";
@@ -357,13 +357,13 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
 
     // ---------------------------------------------------------------- expression
     if (v == "expression" || v == "expr" || v == "face") {
-        if (!model_) return "fail: 当前没有模型";
+        if (!runtime_.model) return "fail: 当前没有模型";
         if (a.empty()) return "用法: expression list | expression <id>";
         std::string first = a[0];
         std::transform(first.begin(), first.end(), first.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (first == "list" || first == "ls") {
-            const std::vector<std::string> ids = model_->ExpressionPresetIds();
+            const std::vector<std::string> ids = runtime_.model->ExpressionPresetIds();
             if (ids.empty()) return "当前模型没有表情预设。";
             std::vector<std::vector<std::string>> rows;
             for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -371,7 +371,7 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
             }
             return console::FormatTable({"Idx", "Expression"}, rows);
         }
-        return model_->SetExpressionPreset(a[0])
+        return runtime_.model->SetExpressionPreset(a[0])
                    ? "Success: 表情 -> " + a[0]
                    : "fail: 没有找到表情 " + a[0] + "（用 expression list 查看）";
     }
@@ -380,8 +380,8 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
     if (v == "speak" || v == "say") {
         const std::string text = cmd.tail.empty() ? Join(a, " ") : cmd.tail;
         if (text.empty()) return "用法: speak <txt>";
-        dialogue_.SetBubbleEnabled(true);
-        if (!dialogue_.SayText(text, 2)) {
+        runtime_.dialogue.SetBubbleEnabled(true);
+        if (!runtime_.dialogue.SayText(text, 2)) {
             return "fail: 台词系统繁忙（上一条还没说完）";
         }
         return "Speaking: " + text;
@@ -393,37 +393,37 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         // 鼠标不在桌宠窗口上时仍拿得到全局屏幕坐标。
         Vec2 osCursor;
         const bool hasOsCursor = GlobalCursorTracker::QueryCursor(osCursor);
-        const Vec2 winSize = window_.Size();
+        const Vec2 winSize = runtime_.window.Size();
         std::ostringstream os;
         os << Section("status 运行时") << "\n"
-           << "  frameCount : " << frameCount_ << "\n"
-           << "  frameMs    : " << frameMsSmoothed_ << "\n"
+           << "  frameCount : " << render_.frameCount << "\n"
+           << "  frameMs    : " << render_.frameMsSmoothed << "\n"
            << "  fps        : "
-           << (frameMsSmoothed_ > 0.001f ? 1000.0f / frameMsSmoothed_ : 0.0f) << "\n"
+           << (render_.frameMsSmoothed > 0.001f ? 1000.0f / render_.frameMsSmoothed : 0.0f) << "\n"
            << "  model      : " << CurrentModelName(cfg) << " ["
-           << (model_ ? TypeName(model_->Type()) : "none") << "]\n"
-           << "  speaking   : " << (dialogue_.IsSpeaking() ? "true" : "false") << "\n"
-           << "  phrase     : " << currentPhrase_ << "\n"
-           << "  lipOpen    : " << lipSync_.MouthOpen() << "\n"
-           << "  bubble     : " << (dialogue_.BubbleEnabled() ? "on" : "off") << "\n"
+           << (runtime_.model ? TypeName(runtime_.model->Type()) : "none") << "]\n"
+           << "  speaking   : " << (runtime_.dialogue.IsSpeaking() ? "true" : "false") << "\n"
+           << "  phrase     : " << runtime_.currentPhrase << "\n"
+           << "  lipOpen    : " << runtime_.lipSync.MouthOpen() << "\n"
+           << "  bubble     : " << (runtime_.dialogue.BubbleEnabled() ? "on" : "off") << "\n"
            // 用「是否以交互模式启动」而不是「stdin 读线程是否还活着」判断：
            // 管道喂入时 EOF 很快到达，线程已退出，但用户确实开的是交互控制台。
            << "  console    : "
-           << (console_.Interactive() ? "interactive"
-                                      : (!consoleScript_.empty() ? "script" : "off"))
+           << (runtime_.console.Interactive() ? "interactive"
+                                      : (!runtime_.consoleScript.empty() ? "script" : "off"))
            << "\n"
            // 长期运行可观测性：估算运行时长、被队列上限丢弃的命令数。
            << "  uptime     : "
-           << static_cast<double>(frameCount_) * frameMsSmoothed_ / 1000.0 << " s\n"
-           << "  cmdDropped : " << console_.DroppedLines() << "\n"
+           << static_cast<double>(render_.frameCount) * render_.frameMsSmoothed / 1000.0 << " s\n"
+           << "  cmdDropped : " << runtime_.console.DroppedLines() << "\n"
            << "  autoFitWin : " << (cfg.autoFitWindow ? "on" : "off") << "\n"
-           << "  safeMode   : " << (safeMode_ ? "on" : "off") << "\n"
-           << "  maxFps     : " << configuredMaxFps_
+           << "  safeMode   : " << (runtime_.safeMode ? "on" : "off") << "\n"
+           << "  maxFps     : " << runtime_.configuredMaxFps
            << "（0=不限帧，仅依赖 VSync）\n"
            << "  armRestDrop: " << cfg.armRestDropDeg << " deg (0=后端默认)\n"
            << "  window     : " << static_cast<int>(winSize.x) << "x"
            << static_cast<int>(winSize.y) << "\n"
-           << "  bubbleMaxW : " << (bubble_ ? bubble_->MaxWidth() : 0) << " px\n"
+           << "  bubbleMaxW : " << (runtime_.bubble ? runtime_.bubble->MaxWidth() : 0) << " px\n"
            << "  osCursor   : "
            << (hasOsCursor ? "(" + std::to_string(static_cast<int>(osCursor.x)) + "," +
                                  std::to_string(static_cast<int>(osCursor.y)) + ")"

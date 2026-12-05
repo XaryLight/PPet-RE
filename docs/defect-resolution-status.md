@@ -36,11 +36,11 @@
 | 2.2.12 | SkinnedMesh 缺 textures | ✅ | `ffca404` 新增 TextureRef + 两端填充 |
 | 2.2.13 | 口型/表情数组互斥 | ✅ | `ffca404` 独立口型叠加层（PmxModel/VrmModel） |
 
-## 2.3 架构（P2）——全部落地（2.3.1 为保守版）
+## 2.3 架构（P2）——全部落地
 
 | 编号 | 主题 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 2.3.1 | App God Object 拆分 | ⚠️ | `10d1e39` 保守落地：抽出 `ConsoleFormat` 纯函数模块（10 函数 + 约 105 行 debug 渲染）并加 70 项单测；App 仍是主控制器，成员级拆分留待后续 |
+| 2.3.1 | App God Object 拆分 | ✅ | `10d1e39` 先抽出 `ConsoleFormat` 纯函数模块（10 函数 + 约 105 行 debug 渲染，70 项单测）；US-003~US-008 完成成员级拆分：抽出 `TrayMenuBuilder` / `ModelLoader` / `DialogueDirector` / `WindowPlacement` 四个纯逻辑模块，`App::Run` 235→32 行，`App.cpp` 按职责切成 4 个 TU（1515→653 行），`App.hpp` 55 个平铺成员归入 `RuntimeState` / `RenderLoopState` / `UiState` 三个内嵌结构体 |
 | 2.3.2 | 巨型 TU 拆分 | ✅ | `f7596d2` 抽出 header-only `ToonShaders.hpp`，Renderer.cpp 由 1151 行降至 957 行；保留 stb 多前缀避免符号冲突 |
 | 2.3.3 | 插件动态加载 | ✅ | `8b54f15` dlopen/LoadLibrary + ABI 版本校验 + shared_ptr 自定义 deleter；`dynamic_plugin_unit` 覆盖加载/释放/目录扫描 |
 | 2.3.4 | IModel 契约统一 | ✅ | `991b0a3` 能力位 SupportsExpressions/LipSync/Motion + 统一 SetMouth + 工厂注册表；`model_capability_unit` |
@@ -101,6 +101,6 @@
 - 第二部分共 **48** 个缺陷条目，**已全部落地**（47 项已修复 + 1 项保守落地）：
   - 原 37 项在此批之前已修复；
   - 原延后 11 项已在隔离副本 `refactor/deferred-11` 中逐项重构验证，提交区间 `3b16d5d` → `10d1e39`；
-  - 其中 2.3.1（App God Object）为 **⚠️ 保守落地**：剥离可单测的纯逻辑，App 成员级拆分未做。
+  - 2.3.1（App God Object）已 **✅ 完成**：纯逻辑剥离 + 成员级职责拆分（详见表格）。
 - 2.3.7 特别说明：原子写仅作为第一路径，失败即回退，**严格保留**用户要求的 A: 盘「直写→暂存→拷贝」语义。
 - 测试体系从 45 项增至 **65 项**（stub 配置）/ **64 项**（nocubism、cubism 配置），三配置全绿；ASAN 下 6 个 GL/Qt 图形用例因 Ubuntu 22.04 的 Mesa/Qt 退出期第三方静态缓存泄漏被 `ppet_no_leak_check()` 定向关闭泄漏检测（渲染本身全 PASS，越界/UBSAN 与纯逻辑用例的泄漏检测均保留），另两个既有 Qt GUI 对话框内存泄漏用例仍用 `ctest -E` 排除（均与改动无关）。
