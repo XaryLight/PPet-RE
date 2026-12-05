@@ -261,6 +261,16 @@ set(PPET_MODEL_SOURCES
     src/tools/model/vrm/GltfAccessors.cpp
     src/tools/model/vrm/VrmImage.cpp
     src/tools/model/vrm/VrmModel.cpp
+    # US-010：VRM 后端按职责拆分（共享常量与辅助见 VrmModelDetail.hpp）。
+    #   VrmModel.cpp             构造 / Load / Render / GPU 资源 / 视口
+    #   VrmModel.Build.cpp       网格 / 场景图 / 骨骼节点收集 / 材质 / 内嵌动画
+    #   VrmModel.Rig.cpp         morph / humanoid / 表情 / 弹簧骨链
+    #   VrmModel.Update.cpp      动画 / 待机 / 视线 / 眨眼 / 弹簧骨 / 蒙皮矩阵
+    #   VrmModel.Capabilities.cpp 动作 / 触摸 / 表情 / VRMA 加载 / 诊断信息
+    src/tools/model/vrm/VrmModel.Build.cpp
+    src/tools/model/vrm/VrmModel.Rig.cpp
+    src/tools/model/vrm/VrmModel.Update.cpp
+    src/tools/model/vrm/VrmModel.Capabilities.cpp
     src/tools/model/MotionRecognizer.cpp
 )
 
@@ -929,6 +939,10 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/render_integration.cpp)
         src/tools/model/vrm/GltfAccessors.cpp
         src/tools/model/vrm/VrmImage.cpp
         src/tools/model/vrm/VrmModel.cpp
+        src/tools/model/vrm/VrmModel.Build.cpp
+        src/tools/model/vrm/VrmModel.Rig.cpp
+        src/tools/model/vrm/VrmModel.Update.cpp
+        src/tools/model/vrm/VrmModel.Capabilities.cpp
         src/tools/render/Renderer.cpp
         src/tools/render/Camera.cpp
         src/tools/render/RenderUtils.cpp

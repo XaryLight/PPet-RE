@@ -141,6 +141,24 @@ sparse accessor 覆盖、文件/JSON 大小预算（`GltfParserDetail.hpp` 的 `
 外部定义并把全部签名提到头文件），因此这部分仍留在 `GltfParser.cpp`，其行数（1315）超出
 PRD 的 ≤600 目标；其余新建 TU 均满足该约束。
 
+## VRM 后端的职责切分（US-010）
+
+`VrmModel.cpp` 曾是 3002 行 / 49 个方法的单体。US-010 按「资产构建 / 骨架绑定 /
+运行时更新 / 对外能力」四条职责切分，公开接口零改动：
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `VrmModel.cpp` | 341 | 构造 / `Load` / `Render` / GPU 资源 / 视口 |
+| `VrmModel.Build.cpp` | 786 | 网格 / 场景图 / 骨骼节点收集 / 材质 / 内嵌动画 |
+| `VrmModel.Rig.cpp` | 796 | morph / humanoid / 表情 / 弹簧骨链 |
+| `VrmModel.Update.cpp` | 575 | 动画 / 待机 / 视线 / 眨眼 / 弹簧骨 / 蒙皮矩阵 |
+| `VrmModel.Capabilities.cpp` | 380 | 动作 / 触摸 / 表情 / VRMA 加载 / 诊断信息 |
+| `VrmModelDetail.hpp` | 319 | 各 TU 共享的取景常量、JSON 取值辅助、表情分类映射 |
+
+纯代码移动、零语义改动：`vrm_test`（299 断言）、`vrm_motion_profile_unit`、
+`morph_normal_unit`、`touch_response_unit`、`gaze_follow_unit` 断言数与结论均未回退，
+GPU 初始化降级路径（`gpuInitFailed_`）保持不变。
+
 ## 为什么这样分
 
 | 目标 | 做法 |
