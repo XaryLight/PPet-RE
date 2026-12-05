@@ -32,6 +32,7 @@
 #include <src/tools/core/ModelNaming.hpp>
 #include <src/tools/core/Stability.hpp>
 #include <src/tools/core/TrackingPolicy.hpp>
+#include <src/tools/core/WindowPlacement.hpp>
 #include <src/tools/plugin/BuiltinPlugins.hpp>
 #include <src/tools/plugin/DynamicPluginLoader.hpp>
 #include <src/tools/render/FrameCapture.hpp>
@@ -1086,7 +1087,7 @@ void App::ClampWindowToDesktop() {
     const Vec2 size = window_.Size();
     const IntRect before{static_cast<int>(pos.x), static_cast<int>(pos.y),
                          static_cast<int>(size.x), static_cast<int>(size.y)};
-    const IntRect after = ClampRectInside(before, DesktopRect());
+    const IntRect after = window_placement::Clamp(before, DesktopRect());
     if (after.x == before.x && after.y == before.y) return;
 
     window_.SetPosition(after.x, after.y);
@@ -1096,11 +1097,11 @@ void App::ClampWindowToDesktop() {
 
 void App::ResetWindowPosition() {
     const Vec2 size = window_.Size();
-    // 用户指定的 (0,0) 即主显示器左上角；在虚拟桌面坐标系里它恒为有效可见点
-    // （多显示器时虚拟桌面左边界可能为负，但 (0,0) 仍落在主屏内）。
-    // 仍过一次钳制，兼容「窗口比屏幕还大」等极端配置。
-    IntRect target{0, 0, static_cast<int>(size.x), static_cast<int>(size.y)};
-    target = ClampRectInside(target, DesktopRect());
+    // 用户指定的 (0,0) 即主显示器左上角；在虚拟桌面坐标系里它恒为有效可见点。
+    // WindowPlacement::Reset 仍过一次钳制，兼容「窗口比屏幕还大」等极端配置。
+    const IntRect target =
+        window_placement::Reset(IntRect{0, 0, static_cast<int>(size.x),
+                                        static_cast<int>(size.y)}, DesktopRect());
     window_.SetPosition(target.x, target.y);
     SaveConfig();
     PPET_LOG_TAG("WINDOW", "窗口位置已重置到 (%d,%d)（主显示器左上角）",

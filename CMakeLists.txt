@@ -747,6 +747,7 @@ set(PPET_CORE_SOURCES
     src/tools/core/Log.cpp
     src/tools/core/ModelPackage.cpp
     src/tools/core/ZipArchive.cpp
+    src/tools/core/WindowPlacement.cpp
     src/tools/plugin/PluginManager.cpp
     src/tools/plugin/DynamicPluginLoader.cpp
     src/tools/model/Model.cpp
@@ -1489,6 +1490,11 @@ ppet_add_simple_test(model_loader
 ppet_add_simple_test(dialogue_director
     tools/dialogue_director_test.cpp
     src/tools/app/DialogueDirector.cpp)
+
+# US-006：窗口几何与拖拽编排（纯逻辑，复用 Math/WindowFit）。
+ppet_add_simple_test(window_placement
+    tools/window_placement_test.cpp
+    src/tools/core/WindowPlacement.cpp)
 
 # 内置骨骼动作（VRM-VPet 风格：点头 / 摇头 / 挥手）：播放器 + 关键帧插值，
 # 纯逻辑，不依赖渲染层。
