@@ -408,6 +408,12 @@ bool VrmModel::BuildMesh(std::string& error) {
     animChannels_.clear();
     hasAnimation_ = false;
     animDuration_ = 0.0f;
+    // VRMA 是模型级数据，换模型时必须一并清空，避免上演上一个模型的动作。
+    vrmaChannels_.clear();
+    vrmaTime_ = 0.0f;
+    vrmaDuration_ = 0.0f;
+    vrmaSourceIndex_ = -1;
+    vrmaActive_ = false;
     hasOutline_ = false;
     headBone_ = -1;
     leftEyeBone_ = -1;
@@ -1935,23 +1941,35 @@ void VrmModel::Update(const RenderContext& ctx) {
 }
 
 void VrmModel::UpdateAnimation(float dt) {
-    if (animChannels_.empty()) return;
-    animTime_ += dt;
-    if (animDuration_ > 0.0f) {
+    // 依据调度决策选源：选中的是 VRMA 源时播 VRMA 通道，否则播内嵌 glTF 通道。
+    // 没有 VRMA（vrmaSourceIndex_ < 0）时决策不可能指向它，天然回退到内嵌，
+    // 保持原有无 VRMA 模型的行为完全不变。
+    const VrmMotionDecision decision = motionDirector_.Select(behavior_.State());
+    const bool playVrma = decision.useExternal && decision.sourceIndex == vrmaSourceIndex_ &&
+                          vrmaSourceIndex_ >= 0 && !vrmaChannels_.empty();
+    vrmaActive_ = playVrma;
+
+    std::vector<AnimChannel>& channels = playVrma ? vrmaChannels_ : animChannels_;
+    float& time = playVrma ? vrmaTime_ : animTime_;
+    const float duration = playVrma ? vrmaDuration_ : animDuration_;
+
+    if (channels.empty()) return;
+    time += dt;
+    if (duration > 0.0f) {
         // 待机动画循环播放。
-        animTime_ = std::fmod(animTime_, animDuration_);
-        if (animTime_ < 0.0f) animTime_ += animDuration_;
+        time = std::fmod(time, duration);
+        if (time < 0.0f) time += duration;
     }
 
     std::vector<float> sampled;
-    for (const AnimChannel& channel : animChannels_) {
+    for (const AnimChannel& channel : channels) {
         if (channel.bone < 0 || static_cast<std::size_t>(channel.bone) >= mesh_.bones.size()) {
             continue;
         }
         if (channel.components <= 0) continue;
 
         sampled.assign(static_cast<std::size_t>(channel.components), 0.0f);
-        SampleChannel(channel, animTime_, sampled.data());
+        SampleChannel(channel, time, sampled.data());
 
         if (channel.path == 3) {
             // morph 权重通道。
@@ -2823,6 +2841,95 @@ void VrmModel::SampleChannel(const AnimChannel& channel, float time, float* out)
         out[i] = channel.values[base0 + i] +
                  (channel.values[base1 + i] - channel.values[base0 + i]) * u;
     }
+}
+
+int VrmModel::LoadVrma(const std::string& path, vrm::VrmMotionCategory category,
+                       int priority, bool loop, std::string& error) {
+    if (!loaded_ || doc_ == nullptr) {
+        error = "加载 VRMA 前需先加载 VRM 模型";
+        return -1;
+    }
+
+    vrm::VrmaClipData clip;
+    if (!vrm::LoadVrma(path, clip, error)) return -1;
+
+    // 目标模型的 humanoid 名 → 骨骼下标表：VRMA 轨道按「名字」桥接，
+    // 不能直接用 VRMA 文档里的节点索引（那是另一份文档的编号）。
+    vrm::VrmaBoneTable boneTable;
+    {
+        const nlohmann::json& root = doc_->Json();
+        const nlohmann::json* extensions = JsonChild(root, "extensions");
+        const nlohmann::json* vrm = extensions ? JsonChild(*extensions, "VRMC_vrm") : nullptr;
+        if (vrm == nullptr && extensions != nullptr) vrm = JsonChild(*extensions, "VRM");
+        const nlohmann::json* humanoid = vrm ? JsonChild(*vrm, "humanoid") : nullptr;
+        const nlohmann::json* bones = humanoid ? JsonValue(*humanoid, "humanBones") : nullptr;
+        if (bones != nullptr) {
+            if (bones->is_object()) {
+                for (auto it = bones->begin(); it != bones->end(); ++it) {
+                    const int node = JsonInt(it.value(), "node", -1);
+                    if (node < 0 || static_cast<std::size_t>(node) >= boneOfNode_.size()) continue;
+                    const int bone = boneOfNode_[static_cast<std::size_t>(node)];
+                    if (bone >= 0) boneTable.emplace_back(it.key(), bone);
+                }
+            } else if (bones->is_array()) {
+                for (const auto& entry : *bones) {
+                    const std::string name = JsonString(entry, "bone");
+                    if (name.empty()) continue;
+                    const int node = JsonInt(entry, "node", -1);
+                    if (node < 0 || static_cast<std::size_t>(node) >= boneOfNode_.size()) continue;
+                    const int bone = boneOfNode_[static_cast<std::size_t>(node)];
+                    if (bone >= 0) boneTable.emplace_back(name, bone);
+                }
+            }
+        }
+    }
+    if (boneTable.empty()) {
+        error = "目标模型无 humanoid 骨骼映射，无法绑定 VRMA";
+        return -1;
+    }
+
+    // 把 VRMA 轨道转成内嵌动画同构的 AnimChannel：
+    //   node 指向目标模型节点（采样 TRS 基准用）、bone 指向目标骨骼。
+    vrmaChannels_.clear();
+    for (const vrm::VrmaTrack& track : clip.tracks) {
+        if (track.path == 3) continue;  // weights 通道需要 morph 重绑定，暂不支持
+        const int bone = vrm::ResolveVrmaBone(track.nodeName, boneTable);
+        if (bone < 0 || static_cast<std::size_t>(bone) >= nodeOfBone_.size()) continue;
+        const int node = nodeOfBone_[static_cast<std::size_t>(bone)];
+        if (node < 0 || static_cast<std::size_t>(node) >= doc_->Nodes().size()) continue;
+
+        AnimChannel channel;
+        channel.node = node;
+        channel.bone = bone;
+        channel.path = track.path;
+        channel.components = track.components;
+        channel.interpolation = track.interpolation;
+        channel.times = track.times;
+        channel.values = track.values;
+        channel.morphBase = -1;
+        vrmaChannels_.push_back(std::move(channel));
+    }
+    if (vrmaChannels_.empty()) {
+        error = "VRMA 轨道无法映射到目标模型 humanoid 骨骼";
+        return -1;
+    }
+
+    vrmaTime_ = 0.0f;
+    vrmaDuration_ = clip.duration;
+    vrmaActive_ = false;
+
+    // 注册 / 替换动作源：VRMA 只允许一份，重复加载走原地替换，避免累积。
+    vrm::VrmMotionSource source;
+    source.category = category;
+    source.priority = priority;
+    source.id = "vrma";
+    source.loop = loop;
+    if (vrmaSourceIndex_ >= 0 && motionDirector_.UpdateSource(vrmaSourceIndex_, source)) {
+        // 复用原下标。
+    } else {
+        vrmaSourceIndex_ = motionDirector_.RegisterSource(std::move(source));
+    }
+    return vrmaSourceIndex_;
 }
 
 ModelDebugInfo VrmModel::DebugInfo() const {

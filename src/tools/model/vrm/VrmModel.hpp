@@ -38,6 +38,7 @@
 #include <src/tools/model/TouchAccumulator.hpp>
 #include <src/tools/model/TouchReactionSelector.hpp>
 #include <src/tools/model/vrm/VrmMotionDirector.hpp>
+#include <src/tools/model/vrm/VrmaClip.hpp>
 #include <src/tools/model/vrm/VrmMotionProfile.hpp>
 #include <src/tools/render/Renderer.hpp>
 
@@ -188,6 +189,19 @@ public:
     VrmMotionDecision CurrentMotionDecision() const {
         return motionDirector_.Select(behavior_.State());
     }
+
+    /// 加载一份 VRMA 文件并注册为动作源（缺陷 3 收尾）。
+    /// VRMA 是独立 glTF 文档，其动画节点按 humanoid 骨骼名映射到本模型骨骼；
+    /// 只支持 TRS 轨道（translation / rotation / scale），weights 轨道忽略。
+    /// 注册成功后返回一个动作源下标（可配合 motionDirector 观察选中情况），失败返回 -1。
+    /// category/priority/loop 决定它在回退链里的位置：优先级高于内嵌 glTF（1）即接管。
+    int LoadVrma(const std::string& path, vrm::VrmMotionCategory category,
+                 int priority, bool loop, std::string& error);
+    /// 是否已加载 VRMA 通道（用于诊断 / 测试）。
+    bool HasVrmaChannels() const { return !vrmaChannels_.empty(); }
+    std::size_t VrmaChannelCount() const { return vrmaChannels_.size(); }
+    /// 当前正在播放的动画来源：false=内嵌 glTF / 程序化，true=VRMA。
+    bool IsPlayingVrma() const { return vrmaActive_; }
     /// 点击渲染窗口：把归一化坐标映射成分区后走 TriggerTouch，
     /// 与 Live2D 的命中区点击体验对齐。
     bool OnInteract(float nx, float ny) override;
@@ -425,6 +439,16 @@ private:
     float animTime_ = 0.0f;
     float animDuration_ = 0.0f;
     bool hasAnimation_ = false;
+
+    // --- VRMA 外部动画（缺陷 3 收尾） ---------------------------------------
+    /// VRMA 轨道已按 humanoid 名映射到本模型骨骼，结构与内嵌动画通道一致。
+    std::vector<AnimChannel> vrmaChannels_;
+    float vrmaTime_ = 0.0f;
+    float vrmaDuration_ = 0.0f;
+    /// 当前 VRMA 源在 motionDirector 里的下标；-1 表示未注册。
+    int vrmaSourceIndex_ = -1;
+    /// 本帧是否播放 VRMA 通道（由 UpdateAnimation 依据调度决策置位）。
+    bool vrmaActive_ = false;
 
     // --- 弹簧骨 -----------------------------------------------------------
     std::vector<SpringState> springStates_;

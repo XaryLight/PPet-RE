@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -979,6 +980,77 @@ void TestIdleGestureExpression() {
               "打盹结束后 blink 应回落");
 }
 
+// ---------------------------------------------------------------------------
+// VRMA 外部动画播放（缺陷 3 收尾）：加载合成 VRMA → humanoid 名映射 → 调度选中 → 播放。
+// ---------------------------------------------------------------------------
+static std::string VrmaPlaybackJson() {
+    return R"({
+  "asset": {"version": "2.0"},
+  "nodes": [{"name": "hips"}],
+  "buffers": [{"byteLength": 60, "uri": "data:application/octet-stream;base64,AAAAAAAAAD8AAIA/AAAAAAAAAAAAAAAAAACAPwAAAAAH78M+AAAAAGaDbD8AAAAA9wQ1PwAAAAD3BDU/"}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 12},
+    {"buffer": 0, "byteOffset": 12, "byteLength": 48}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "SCALAR"},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4"}
+  ],
+  "animations": [{
+    "name": "vrma_idle",
+    "channels": [{"sampler": 0, "target": {"node": 0, "path": "rotation"}}],
+    "samplers": [{"input": 0, "output": 1, "interpolation": "LINEAR"}]
+  }]
+})";
+}
+
+void TestVrmaPlayback() {
+    std::printf("[测试] VRMA 外部动画加载与播放\n");
+    VrmModel model;
+    std::string error;
+    if (!model.Load(TestDataDir() + "/test.vrm", error)) {
+        CHECK_MSG(false, error);
+        return;
+    }
+    const int hips = FindBone(model.Mesh(), "hips");
+    CHECK_MSG(hips >= 0, "test.vrm 应有 hips 骨骼");
+    if (hips < 0) return;
+
+    const std::size_t before = model.MotionSourceCount();
+    const std::string path = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") +
+                             "/ppet_vrm_test_playback.gltf";
+    {
+        std::ofstream f(path, std::ios::binary | std::ios::trunc);
+        f << VrmaPlaybackJson();
+    }
+
+    // 以高于内嵌 glTF（priority=1）的优先级注册为 Idle 源。
+    const int idx = model.LoadVrma(path, ppet::vrm::VrmMotionCategory::Idle, 5, true, error);
+    CHECK_MSG(idx >= 0, error);
+    CHECK_MSG(model.HasVrmaChannels(), "VRMA 轨道应映射到目标模型骨骼");
+    CHECK_MSG(model.VrmaChannelCount() == 1, "合成 VRMA 应有 1 条可映射轨道");
+    CHECK_MSG(model.MotionSourceCount() == before + 1, "VRMA 应新增 1 个动作源");
+
+    // 调度应选中 VRMA（priority 5 > 内嵌 1）。
+    const ppet::vrm::VrmMotionDecision d = model.CurrentMotionDecision();
+    CHECK_MSG(d.useExternal && d.sourceIndex == idx, "Idle 状态应选 VRMA 源");
+
+    // 播放 0.5 秒后 hips 应被 VRMA 四元数驱动，且标记为正在播放 VRMA。
+    RenderContext ctx;
+    ctx.deltaTime = 1.0f / 60.0f;
+    for (int i = 0; i < 30; ++i) model.Update(ctx);
+    CHECK_MSG(model.IsPlayingVrma(), "当前应在播放 VRMA 通道");
+    const Mat4& local = model.Mesh().bones[static_cast<std::size_t>(hips)].currentLocal;
+    CHECK_MSG(std::fabs(local.At(0, 2)) > 0.4f, "VRMA 应驱动 hips 骨骼旋转");
+
+    // 重复加载同一 VRMA 不应累积动作源（原地替换）。
+    const int idx2 = model.LoadVrma(path, ppet::vrm::VrmMotionCategory::Idle, 5, true, error);
+    CHECK_MSG(idx2 == idx, "重复加载应复用同一源下标");
+    CHECK_MSG(model.MotionSourceCount() == before + 1, "重复加载不应累积动作源");
+
+    std::remove(path.c_str());
+}
+
 int main() {
     std::printf("=== PPet VRM 单元测试 ===\n");
     TestGltfParse();
@@ -989,6 +1061,7 @@ int main() {
     TestRobustness();
     TestRealSamples();
     TestIdleGestureExpression();
+    TestVrmaPlayback();
     std::printf("=== 共 %d 项断言，失败 %d 项 ===\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

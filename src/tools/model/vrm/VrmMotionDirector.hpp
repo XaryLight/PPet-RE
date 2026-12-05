@@ -78,6 +78,14 @@ public:
     /// 清空全部动作源（切换 / 重载模型时调用）。
     void ClearSources() { sources_.clear(); }
 
+    /// 原地替换一个已注册的动作源（重复加载同类 VRMA 时用，避免累积多个源）。
+    /// 下标越界返回 false；成功返回 true，且不影响其它源的下标。
+    bool UpdateSource(int index, VrmMotionSource source) {
+        if (index < 0 || static_cast<std::size_t>(index) >= sources_.size()) return false;
+        sources_[static_cast<std::size_t>(index)] = std::move(source);
+        return true;
+    }
+
     /// 已注册的源数量。
     std::size_t SourceCount() const { return sources_.size(); }
 

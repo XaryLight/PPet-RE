@@ -1396,6 +1396,14 @@ ppet_add_simple_test(vrm_motion_profile tools/vrm_motion_profile_test.cpp)
 # 纯逻辑、零依赖。
 ppet_add_simple_test(vrm_motion_director tools/vrm_motion_director_test.cpp)
 
+# VRMA 解析（缺陷 3 收尾）：骨骼名规范化 / 别名匹配 / 轨道提取。
+# VrmaClip.hpp 的匹配函数是纯逻辑，但 LoadVrma 复用 GltfParser.cpp，故链接 ppet_model。
+add_executable(ppet_vrma_loader_test tools/vrma_loader_test.cpp)
+target_link_libraries(ppet_vrma_loader_test PRIVATE ppet_model)
+add_test(NAME vrma_loader_unit
+         COMMAND ppet_vrma_loader_test
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
 # 分区触摸响应（案例「摸头 / 点击」互动）：head/body/leg/left/right -> 差异化
 # 骨骼动作 + 临时表情叠层。纯逻辑、零依赖。
 ppet_add_simple_test(touch_response tools/touch_response_test.cpp)

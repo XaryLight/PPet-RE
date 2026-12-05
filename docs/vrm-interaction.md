@@ -184,6 +184,29 @@ claw-sama 的 Mood 系统，本轮补上 PPet 在「行为组织方式」上的�
 测试：新增 `vrm_motion_director_test`（6 组），`vrm_test` 接入断言 286→289。
 三配置全绿：stub 73/73、nocubism 72/72、asan 71/71。
 
+### VRMA 文件加载与播放（缺陷 3 收尾）
+
+补齐「外部动作源只参与决策、从未真正播放」的缺口，让 VRMA 成为可落地的动作源：
+
+- `VrmaClip.hpp`（纯逻辑）：从 `GltfDocument` 提取第一条动画为「按骨骼名索引」的
+  `VrmaClipData`（轨道保留节点名）；`NormalizeBoneName` + `ResolveVrmaBone` 做
+  humanoid 名匹配，兼容 `J_Bip_C_Hips` 等 MMD/VRM0 别名（大小写/空格不敏感）；
+  `LoadVrma(path)` 复用 `GltfParser` 读盘，支持 `.gltf` / `.glb`。
+- `VrmModel::LoadVrma(path, category, priority, loop)`：VRMA 是**独立 glTF 文档**，
+  节点索引与宿主模型不同，必须按 humanoid 骨骼名桥接——从宿主 `humanBones` 建
+  「名 → 骨骼下标」表，把轨道映射成与内嵌动画同构的 `AnimChannel`（TRS；weights
+  因需 morph 重绑定暂不支持）；以指定类别/优先级注册动作源，重复加载走
+  `UpdateSource` 原地替换，避免累积多个源。
+- `UpdateAnimation` 按调度决策选源：选中 VRMA 源时播 VRMA 通道，否则播内嵌 glTF；
+  无 VRMA 时行为与改动前完全一致。换模型时 VRMA 通道一并清空，避免串场。
+
+用法：`model.Load("xxx.vrm"); model.LoadVrma("idle.vrma", Idle, 5, true, error);`
+优先级高于内嵌 glTF（1）即接管待机；触摸 VRMA 用 `Touch` 类别同理。
+
+测试：新增 `vrma_loader_test`（别名/名映射/轨道提取），`vrm_test` 接入断言增至 299
+（映射 + 注册 + 调度选中 + 骨骼驱动 + 重复加载不累积）。
+三配置全绿：stub 76/76、nocubism 75/75、asan 74/74。
+
 ### 插件行为契约（缺陷 5）
 
 让插件从「被动通知」升级为「可参与行为决策」，同时保持向后兼容：
@@ -235,7 +258,7 @@ claw-sama 的 Mood 系统，本轮补上 PPet 在「行为组织方式」上的�
 
 - **走路步态 / 膝轴推断（STVrmPet）**：PPet 桌宠是站姿、窗口由用户拖动，没有「桌面走动」语义，程序化走路暂不适用。
 - **分层视线权重（STVrmPet）**：PPet 只驱动 head + 眼球（无 neck / chest 独立骨骼绑定时优雅降级），分层收益有限，留待后续。
-- **VRMA / FBX 动画（xiaomate / Homunculus / dsh）**：动作源调度器（`VrmMotionDirector`）
-  已就绪，外部 VRMA 源可通过 `RegisterMotionSource` 注册并参与回退链；但 **VRMA 文件
-  本身的解析（.vrma 格式）与版权素材仍未实现**，这是接入 VRMA 生态的剩余工作。
+- **FBX 动画 / VRMA 表情与 weights 通道**：VRMA 的 glTF 动画解析与骨骼名桥接已实现
+  （见上节 `VrmaClip.hpp` + `LoadVrma`）；剩余工作是 morph/weights 通道到宿主表情的
+  重绑定，以及 FBX 格式解析——两者都涉及额外素材/格式，暂未纳入。版权 VRMA 素材仍需用户自备。
 - **夜间时段感知的困倦（super-mind / Godot）**：需要本地时区时间源，未来可结合 `Dozing` 小动作在夜间提权触发。
