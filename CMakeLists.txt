@@ -253,6 +253,12 @@ set(PPET_MODEL_SOURCES
     src/tools/model/pmx/PmxParser.cpp
     src/tools/model/pmx/PmxModel.cpp
     src/tools/model/vrm/GltfParser.cpp
+    # US-009：glTF 解析器按职责拆分（共享常量见 GltfParserDetail.hpp）。
+    #   GltfJsonUtil.hpp  JSON 取值辅助（header-only）
+    #   GltfUri.cpp       Base64 / data URI / 百分号解码 / 目录解析
+    #   GltfAccessors.cpp 组件类型 / 归一化读取 / buffer view 绑定 / sparse 覆盖
+    src/tools/model/vrm/GltfUri.cpp
+    src/tools/model/vrm/GltfAccessors.cpp
     src/tools/model/vrm/VrmImage.cpp
     src/tools/model/vrm/VrmModel.cpp
     src/tools/model/MotionRecognizer.cpp
@@ -919,6 +925,8 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/render_integration.cpp)
         src/tools/model/pmx/PmxParser.cpp
         src/tools/model/pmx/PmxModel.cpp
         src/tools/model/vrm/GltfParser.cpp
+        src/tools/model/vrm/GltfUri.cpp
+        src/tools/model/vrm/GltfAccessors.cpp
         src/tools/model/vrm/VrmImage.cpp
         src/tools/model/vrm/VrmModel.cpp
         src/tools/render/Renderer.cpp

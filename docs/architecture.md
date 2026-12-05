@@ -120,6 +120,27 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 
 读写某个状态前能立刻看出它属于哪条职责线；新增状态也不容易放错位置。
 
+## glTF 解析器的职责切分（US-009）
+
+`GltfParser.cpp` 曾是 2050 行的单体。US-009 把其中可独立测试的解析工具拆成独立模块，
+留下文档级装配与校验在主文件：
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `GltfParserDetail.hpp` | 37 | 跨 TU 共享的上限常量（防超大分配/超长循环）与 GLB 魔数 |
+| `GltfJsonUtil.hpp` | 125 | JSON 取值辅助（header-only，全部做类型检查、缺省返回默认值） |
+| `GltfUri.{hpp,cpp}` | 190 | Base64 / data URI / 百分号解码 / 目录解析 / 整文件读取 |
+| `GltfAccessors.{hpp,cpp}` | 460 | 组件类型 / 归一化读取 / buffer view 绑定 / sparse 覆盖 + `GltfDocument::ReadAccessor*` |
+| `GltfParser.cpp` | 1315 | 文档级装配：四元数矩阵、矩阵分解、图片字节、`GltfParserAccess`（19 个解析成员）、校验、GLB 容器、装载 |
+
+安全边界在拆分中逐字保留：外部 URI 目录穿越拒绝（`ResolveUriInsideBase`）、
+sparse accessor 覆盖、文件/JSON 大小预算（`GltfParserDetail.hpp` 的 `kMax*`）、
+图片解码预算。`vrm_unit` / `p0_security_unit` / `vrm_fuzz_unit` 断言数与结论均未回退。
+
+说明：`GltfParserAccess` 的 19 个静态成员函数定义必须与结构体声明同 TU（否则需逐个改成
+外部定义并把全部签名提到头文件），因此这部分仍留在 `GltfParser.cpp`，其行数（1315）超出
+PRD 的 ≤600 目标；其余新建 TU 均满足该约束。
+
 ## 为什么这样分
 
 | 目标 | 做法 |
