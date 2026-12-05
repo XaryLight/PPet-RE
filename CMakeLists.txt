@@ -576,6 +576,8 @@ endif()
 # ---------------------------------------------------------------------------
 set(PPET_PLATFORM_SOURCES
     src/tools/platform/Window.cpp
+    # US-002：Tray.cpp 只保留平台中立的公共前置（PNG 解码 + 公共方法），
+    # 各平台实现按下方 if 分支只编译一个 TU。
     src/tools/platform/Tray.cpp
     src/tools/platform/TrayMenuTree.cpp
     src/tools/platform/AutoStart.cpp
@@ -585,6 +587,15 @@ set(PPET_PLATFORM_SOURCES
     src/tools/platform/WindowGeometry.cpp
     src/tools/platform/CrashHandler.cpp
 )
+
+# US-002：托盘三平台 TU 按目标平台择一编译（改 Win 分支不会重编 X11）。
+if(WIN32)
+    list(APPEND PPET_PLATFORM_SOURCES src/tools/platform/Tray.Win32.cpp)
+elseif(APPLE)
+    list(APPEND PPET_PLATFORM_SOURCES src/tools/platform/Tray.Mac.mm)
+else()
+    list(APPEND PPET_PLATFORM_SOURCES src/tools/platform/Tray.X11.cpp)
+endif()
 
 # MSVC CRT 兼容层：历史遗留的安全网。
 #
@@ -649,9 +660,9 @@ if(WIN32)
 endif()
 
 if(APPLE)
-    # 窗口层与托盘层使用 Cocoa，需要以 Objective-C++ 编译。
-    set_source_files_properties(src/tools/platform/Window.cpp src/tools/platform/Tray.cpp
-                                PROPERTIES LANGUAGE OBJCXX)
+    # 窗口层使用 Cocoa，需要以 Objective-C++ 编译。
+    # Tray.Mac.mm 扩展名已是 Objective-C++，无需在此设置；公共 Tray.cpp 不含 Cocoa。
+    set_source_files_properties(src/tools/platform/Window.cpp PROPERTIES LANGUAGE OBJCXX)
     target_link_libraries(ppet_platform PRIVATE "-framework Cocoa"
                           "-framework ApplicationServices")
 endif()

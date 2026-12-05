@@ -208,6 +208,18 @@ x86_64-w64-mingw32-g++ -std=c++23 -Wall -Wextra -I. \
 本轮移除 `WH_MOUSE_LL` 钩子、新增 `CrashHandler` 后，上述三处均 **0 警告**通过。
 这一步曾抓到过「删掉 Windows 分支后 X11 代码泄漏进 Win32 编译单元」的条件编译错误。
 
+US-002（托盘平台 TU 切分）后，Windows 托盘实现独立为 `Tray.Win32.cpp`，必须额外编译：
+
+```bash
+x86_64-w64-mingw32-g++ -std=c++23 -Wall -Wextra -I. \
+    -c src/tools/platform/Tray.Win32.cpp -o /tmp/tray_win32.o
+```
+
+实测 **0 警告 0 错误**通过（生成 /tmp/tray_win32.o）。macOS 的 `Tray.Mac.mm` 需要 AppKit，
+**无法在 Linux CI 编译验证**——其语法正确性尚未经真机或 macOS 编译器确认，
+仅做了大括号平衡与关键符号（`@interface` / `PPET_RELEASE` / `ToNSString`）静态核对。
+后续接入 macOS CI 前，不得声称该 TU 已通过编译验证。
+
 渲染验证 CLI（可单独用于人工核验或 CI）：
 
 ```bash
