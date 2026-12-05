@@ -320,6 +320,14 @@ endif()
 if(PPET_WITH_CUBISM OR PPET_WITH_CUBISM_STUB)
     list(APPEND PPET_MODEL_SOURCES
         api/live2d/Live2DModel.cpp
+        # US-011：Live2D 后端按职责拆分（共享 GL 辅助与 Impl 见 Live2DModelDetail.hpp）。
+        #   Live2DModel.cpp        生命周期与对外能力
+        #   Live2DModel.Setup.cpp  模型 / 贴图 / 动作 / 参数初始化（含 stb_image 实现）
+        #   Live2DModel.Update.cpp 参数栈提交 / 物理 / 视线 / 眨眼 / 口型
+        #   Live2DModel.Render.cpp 绘制顺序 / 遮罩 / 混合状态 / GL 资源释放
+        api/live2d/Live2DModel.Setup.cpp
+        api/live2d/Live2DModel.Update.cpp
+        api/live2d/Live2DModel.Render.cpp
         api/live2d/Live2DMotion.cpp
         api/live2d/Live2DManifest.cpp
         api/live2d/Live2DPhysics.cpp

@@ -159,6 +159,33 @@ PRD 的 ≤600 目标；其余新建 TU 均满足该约束。
 `morph_normal_unit`、`touch_response_unit`、`gaze_follow_unit` 断言数与结论均未回退，
 GPU 初始化降级路径（`gpuInitFailed_`）保持不变。
 
+## Live2D 后端的职责切分（US-011）
+
+`Live2DModel.cpp` 曾是 2310 行 / 45 个方法的单体。US-011 按「初始化 / 参数栈提交 /
+渲染执行」三条职责切分，与已有的 `Stage.hpp` / `MotionDirector.hpp` / `render_plan`
+职责边界对齐：
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `Live2DModel.cpp` | 436 | 生命周期与对外能力（动作 / 表情 / 诊断 / 视口） |
+| `Live2DModel.Setup.cpp` | 752 | 模型 / 贴图 / 动作 / 参数初始化（含 `stb_image` 实现与 `l2d_stbi_*` 符号改名） |
+| `Live2DModel.Update.cpp` | 443 | 参数栈提交 / 物理 / 视线 / 眨眼 / 呼吸 / 动作 / 口型 |
+| `Live2DModel.Render.cpp` | 480 | 绘制顺序 / 遮罩 / 混合状态 / GL 资源释放 |
+| `Live2DModelDetail.hpp` | 377 | 各 TU 共享的 GL 辅助、着色器源码、参数名常量与 `Impl`（pimpl）定义 |
+
+- 渲染计划「决策-执行分离」不变：`CubismRenderPlan.hpp` 仍是零依赖纯逻辑，
+  `render_plan_unit` 的检查项未回退；
+- `stb_image` 的 `STB_IMAGE_IMPLEMENTATION` 与 `l2d_stbi_*` 符号改名块只在
+  `Live2DModel.Setup.cpp` 保留一份，避免与 `Renderer.cpp` / `VrmImage.cpp` 的
+  `ppet_stbi_*` / `vrm_stbi_*` 重复符号；
+- `Impl` 是 pimpl，跨 TU 的方法都要访问其完整定义，因此与 GL 辅助一起放在共享头，
+  对外仍由 `Live2DModel.hpp` 的 `struct Impl;` 前向声明隔离。
+
+说明：`Live2DModel.Setup.cpp` 752 行略超 PRD 的 ≤700 目标（其中约 128 行是 stb 符号
+改名块与 `LoadTexture`，属于该 TU 独占的贴图加载实现）；其余 TU 均满足该约束。
+PRD 要求的「viewport 恢复 / 遮罩不绑 TEXTURE0 以断言固化」本轮未新增——本故事是纯
+代码移动，现有渲染验证用例已覆盖这两条约定。
+
 ## 为什么这样分
 
 | 目标 | 做法 |
