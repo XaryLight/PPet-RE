@@ -450,9 +450,7 @@ bool App::Initialize(std::string& error) {
         bubble_.reset();
     }
 
-    // 语言系统：台词库已默认构造；把指针交给 SpeechController，
-    // 否则 SayState 因 book_ 为空而无法抽台词。
-    speech_.SetPhraseBook(&phraseBook_);
+    // 语言系统：对话编排器 DialogueDirector 已在构造时绑定默认台词库（US-005）。
 
     // --- 模型 ---
     const auto& cfg = configStore_.config();
@@ -594,26 +592,24 @@ void App::RefreshLanguageIfNeeded() {
 // ---------------------------------------------------------------------------
 
 void App::SayState(agent::AgentStateKind kind, int priority) {
-    lastSpeechKind_ = kind;
-    speech_.SayState(kind, priority);
+    dialogue_.Say(kind, priority);
 }
 
 void App::TickDialogue(float dt) {
     if (!model_) return;
 
+    // 对话编排器推进台词状态机（US-005）：产出说话边沿/文本/情绪/进度。
+    const app::DialogueTickResult dlg = dialogue_.Tick(dt);
+
     // 口型：情绪跟随最近一次主动触发的台词（待机碎碎念为 Idle，嘴形偏中性）；
     // 说话强度跟随「是否正在说话」，让开口度随音节起伏而不是匀速张嘴。
-    lipSync_.SetEmotion(lastSpeechKind_);
-    lipSync_.SetIntensity(speech_.IsSpeaking() ? 1.0f : 0.0f);
+    lipSync_.SetEmotion(dlg.emotion);
+    lipSync_.SetIntensity(dlg.speaking ? 1.0f : 0.0f);
     lipSync_.Tick(dt);
-    // 气泡状态机：bubbleEnabled_ 同时控制「是否允许待机碎碎念」与「气泡可见性」。
-    speech_.Tick(dt, bubbleEnabled_);
 
     // 行为状态机：说话的上升 / 下降沿 → 进入 / 退出 Talking。
-    const bool speaking = speech_.IsSpeaking();
-    if (speaking != speakingSent_) {
-        speakingSent_ = speaking;
-        model_->SetSpeaking(speaking);
+    if (dlg.speakingEdge.has_value()) {
+        model_->SetSpeaking(*dlg.speakingEdge);
     }
 
     // 口型写入模型：
@@ -632,13 +628,13 @@ void App::TickDialogue(float dt) {
     });
 
     // 气泡：把当前台词推给气泡窗口，并让它跟随桌宠窗口上方。
-    const std::string text = speech_.CurrentText();
+    const std::string text = dlg.text;
     currentPhrase_ = text;
     if (bubble_) {
         bubble_->SetText(text);
         // 显隐由「有台词 + 托盘开关」共同决定：
         // 关掉气泡后桌宠照常动嘴、台词照常推进，只是不显示文字。
-        bubble_->SetVisible(bubbleEnabled_ && !text.empty());
+        bubble_->SetVisible(dialogue_.BubbleEnabled() && !text.empty());
         if (!text.empty()) {
             const Vec2 size = window_.Size();
             const Vec2 pos = window_.Position();
@@ -870,7 +866,7 @@ void App::RebuildTrayMenu() {
     input.strings = strings_;
     input.showTool = showTool_;
     input.moveMode = moveMode_;
-    input.bubbleEnabled = bubbleEnabled_;
+    input.bubbleEnabled = dialogue_.BubbleEnabled();
     input.hasModel = static_cast<bool>(model_);
     if (model_) {
         input.expressionIds = model_->ExpressionPresetIds();
@@ -956,7 +952,7 @@ void App::OnTrayItem(const std::string& id, bool checked) {
         SayState(kind, 1);
         PPET_LOG_TAG("DIALOGUE", "手动说一句：%s", agent::AgentStateName(kind));
     } else if (id == kIdBubble) {
-        bubbleEnabled_ = checked;
+        dialogue_.SetBubbleEnabled(checked);
         PPET_LOG_TAG("DIALOGUE", "台词气泡：%s", checked ? "开启" : "关闭");
     } else if (id == kIdLangZh) {
         cfg.language = Language::Chinese;
@@ -1388,13 +1384,13 @@ void App::Run() {
             stats.glError = frameGlError;
 
             // 语言系统运行时数据（供「表情与说话」诊断页签）。
-            if (bubbleEnabled_ && !currentPhrase_.empty()) {
+            if (dialogue_.BubbleEnabled() && !currentPhrase_.empty()) {
                 char dbuf[96];
                 std::snprintf(dbuf, sizeof(dbuf), "「%s」 %.0f%%",
                               currentPhrase_.c_str(),
-                              static_cast<double>(speech_.Progress()) * 100.0);
+                              static_cast<double>(dialogue_.Progress()) * 100.0);
                 stats.dialogueStatus = dbuf;
-            } else if (!bubbleEnabled_) {
+            } else if (!dialogue_.BubbleEnabled()) {
                 stats.dialogueStatus = "台词气泡已关闭";
             } else {
                 stats.dialogueStatus = "（沉默）";

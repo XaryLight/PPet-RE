@@ -753,6 +753,8 @@ set(PPET_CORE_SOURCES
     src/tools/app/App.cpp
     # 模型加载编排纯逻辑（US-004）：路径清理/错误分类/配置写回，可独立单测。
     src/tools/app/ModelLoader.cpp
+    # 对话编排（US-005）：台词库/气泡状态机/说话边沿，纯逻辑可独立单测。
+    src/tools/app/DialogueDirector.cpp
     # 托盘菜单树构建器（US-003）：纯逻辑，从 App 抽出，可独立单测。
     src/tools/app/TrayMenuBuilder.cpp
     # 交互式控制台：stdin 读取线程 + 命令执行器。
@@ -1482,6 +1484,11 @@ ppet_add_simple_test(tray_menu_builder
 ppet_add_simple_test(model_loader
     tools/model_loader_test.cpp
     src/tools/app/ModelLoader.cpp)
+
+# US-005：对话编排（对话框状态机/说话边沿/气泡开关），纯逻辑。
+ppet_add_simple_test(dialogue_director
+    tools/dialogue_director_test.cpp
+    src/tools/app/DialogueDirector.cpp)
 
 # 内置骨骼动作（VRM-VPet 风格：点头 / 摇头 / 挥手）：播放器 + 关键帧插值，
 # 纯逻辑，不依赖渲染层。

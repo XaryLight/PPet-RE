@@ -380,9 +380,8 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
     if (v == "speak" || v == "say") {
         const std::string text = cmd.tail.empty() ? Join(a, " ") : cmd.tail;
         if (text.empty()) return "用法: speak <txt>";
-        bubbleEnabled_ = true;
-        lastSpeechKind_ = agent::AgentStateKind::Greeting;
-        if (!speech_.Say(text, 2)) {
+        dialogue_.SetBubbleEnabled(true);
+        if (!dialogue_.SayText(text, 2)) {
             return "fail: 台词系统繁忙（上一条还没说完）";
         }
         return "Speaking: " + text;
@@ -403,10 +402,10 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
            << (frameMsSmoothed_ > 0.001f ? 1000.0f / frameMsSmoothed_ : 0.0f) << "\n"
            << "  model      : " << CurrentModelName(cfg) << " ["
            << (model_ ? TypeName(model_->Type()) : "none") << "]\n"
-           << "  speaking   : " << (speech_.IsSpeaking() ? "true" : "false") << "\n"
+           << "  speaking   : " << (dialogue_.IsSpeaking() ? "true" : "false") << "\n"
            << "  phrase     : " << currentPhrase_ << "\n"
            << "  lipOpen    : " << lipSync_.MouthOpen() << "\n"
-           << "  bubble     : " << (bubbleEnabled_ ? "on" : "off") << "\n"
+           << "  bubble     : " << (dialogue_.BubbleEnabled() ? "on" : "off") << "\n"
            // 用「是否以交互模式启动」而不是「stdin 读线程是否还活着」判断：
            // 管道喂入时 EOF 很快到达，线程已退出，但用户确实开的是交互控制台。
            << "  console    : "
