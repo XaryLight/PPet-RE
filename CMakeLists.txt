@@ -751,6 +751,8 @@ set(PPET_CORE_SOURCES
     src/tools/plugin/DynamicPluginLoader.cpp
     src/tools/model/Model.cpp
     src/tools/app/App.cpp
+    # 模型加载编排纯逻辑（US-004）：路径清理/错误分类/配置写回，可独立单测。
+    src/tools/app/ModelLoader.cpp
     # 托盘菜单树构建器（US-003）：纯逻辑，从 App 抽出，可独立单测。
     src/tools/app/TrayMenuBuilder.cpp
     # 交互式控制台：stdin 读取线程 + 命令执行器。
@@ -1475,6 +1477,11 @@ ppet_add_simple_test(tray_menu_tree
 ppet_add_simple_test(tray_menu_builder
     tools/tray_menu_builder_test.cpp
     src/tools/app/TrayMenuBuilder.cpp)
+
+# US-004：模型加载编排纯逻辑（路径清理/错误分类/配置写回）。
+ppet_add_simple_test(model_loader
+    tools/model_loader_test.cpp
+    src/tools/app/ModelLoader.cpp)
 
 # 内置骨骼动作（VRM-VPet 风格：点头 / 摇头 / 挥手）：播放器 + 关键帧插值，
 # 纯逻辑，不依赖渲染层。

@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QString>
 
+#include <src/tools/app/ModelLoader.hpp>
 #include <src/tools/app/TrayMenuBuilder.hpp>
 #include <src/tools/core/AdaptiveFps.hpp>
 #include <src/tools/core/DpiLayout.hpp>
@@ -76,12 +77,6 @@ constexpr const char* kExprPrefix = "expr:";
 /// 不打开诊断面板时，每隔多少帧做一次「帧缓冲是否有像素」的轻量自检。
 /// 60 FPS 下约 2 秒一次；每次只读回一帧 RGBA，开销远小于一次贴图上传。
 constexpr std::uint64_t kEvidenceProbeFrames = 120;
-
-/// 从 URL 字符串中提取模型路径（去掉查询参数）。
-std::string StripQuery(const std::string& url) {
-    const std::size_t q = url.find('?');
-    return q == std::string::npos ? url : url.substr(0, q);
-}
 
 /// 由「路径 + 模型类型」生成稳定的短 ID（FNV-1a 64），
 /// 供诊断面板与日志对照：同一个模型在任何机器上都是同一个 ID。
@@ -713,7 +708,7 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
     }
 
     // 在线模型地址去掉查询参数后再判断类型（在线地址常带 ?token=xxx）。
-    std::string cleanPath = StripQuery(path);
+    std::string cleanPath = model_loader::StripQuery(path);
     PPET_LOG_TAG_DEBUG("MODEL", "请求加载模型：%s", path.c_str());
 
     // 压缩包导入：先把 zip 解压到缓存目录，再定位其中的模型文件。
@@ -722,7 +717,11 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
         ModelPackage package;
         std::string packageError;
         if (!ExtractModelPackage(cleanPath, ModelCacheDirectory(), package, packageError)) {
-            return fail(ModelErrorCategory::PackageError, packageError, cleanPath);
+            const ModelLoadError classified = model_loader::PackageFailure(packageError, cleanPath);
+            out = classified;
+            lastLoadError_ = out;
+            ReportModelProblem(out, notifyUser);
+            return false;
         }
         cleanPath = package.modelPath;
         lastPackage_ = package;
@@ -737,34 +736,24 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
 
     const ModelType type = DetectModelType(cleanPath);
     if (type == ModelType::Unknown) {
-        return fail(ModelErrorCategory::UnsupportedFormat,
-                    "无法识别的模型格式（支持 .zip / .pmx / .vrm / .model3.json / .moc3）",
-                    cleanPath);
+        out = model_loader::UnsupportedFormat(cleanPath);
+        lastLoadError_ = out;
+        ReportModelProblem(out, notifyUser);
+        return false;
     }
 
     ModelPtr model = CreateModel(type);
     if (!model) {
-        if (type == ModelType::Live2D) {
-            return fail(ModelErrorCategory::BackendUnavailable,
-                        "Live2D 模型需要编译 Cubism SDK 后端（CMake 选项 PPET_WITH_CUBISM）",
-                        cleanPath);
-        }
-        return fail(ModelErrorCategory::BackendUnavailable, "该模型类型的后端不可用",
-                    cleanPath);
+        out = model_loader::BackendUnavailable(type, cleanPath);
+        lastLoadError_ = out;
+        ReportModelProblem(out, notifyUser);
+        return false;
     }
 
     const auto loadStarted = std::chrono::steady_clock::now();
     std::string rawError;
     if (!model->Load(cleanPath, rawError)) {
-        out = ModelLoadError::FromRaw(rawError, cleanPath);
-        out.details.push_back("模型类型：" + std::string(ModelTypeName(type)));
-        out.details.push_back("解析入口：" + cleanPath);
-        if (type == ModelType::Pmx) {
-            out.details.push_back("PMX 只记录贴图路径、不含图形数据，请把 .pmx 与贴图目录打包成 .zip");
-        }
-        if (type == ModelType::Live2D) {
-            out.details.push_back("Live2D 需要 .model3.json 与同目录的 .moc3 配套");
-        }
+        out = model_loader::ParseFailure(rawError, type, cleanPath);
         lastLoadError_ = out;
         ReportModelProblem(out, notifyUser);
         return false;
@@ -799,27 +788,8 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
     // 「加载成功但有隐患」：合并成一个 warningOnly 错误，用户主动导入时弹窗说明。
     // 这覆盖了「未找到有效骨架」「模型图片缺失」这两类最让用户困惑的情况 ——
     // 它们往往不会让 Load() 失败，但模型看起来就是不对。
-    ModelLoadError warning;
-    warning.warningOnly = true;
-    warning.path = cleanPath;
-    if (!missing.empty()) {
-        warning.category = ModelErrorCategory::MissingTexture;
-        warning.summary = "模型已加载，但缺少 " + std::to_string(missing.size()) +
-                          " 张贴图/图片（可能白模或全身纯色）";
-        warning.details = missing;
-        if (type == ModelType::Pmx) {
-            warning.advice = ModelErrorCategoryAdvice(ModelErrorCategory::MissingTexture);
-        }
-    }
-    // Live2D 是二维部件管线，本来就没有骨骼，不做骨架检查。
-    if (type != ModelType::Live2D && info.boneCount == 0) {
-        if (warning.category == ModelErrorCategory::None) {
-            warning.category = ModelErrorCategory::NoValidSkeleton;
-            warning.summary = "模型已加载，但未找到有效骨架（骨骼数为 0）";
-        }
-        warning.details.push_back(
-            "未找到有效骨架：骨骼数 0，无法做蒙皮动画与视线追踪（通常是导出时未包含骨架或文件被截断）");
-    }
+    const ModelLoadError warning =
+        model_loader::BuildWarning(missing, info.boneCount, type, cleanPath);
     if (!warning.ok()) {
         lastLoadError_ = warning;
         ReportModelProblem(warning, notifyUser);
@@ -883,12 +853,7 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
     // 保存「实际加载的模型文件」路径：zip 导入时这是解压后的模型文件，
     // 这样下次启动能直接加载，而不必再走一次解压。
     cfg.modelPath = cleanPath;
-    if (std::find(cfg.modelList.begin(), cfg.modelList.end(), cleanPath) ==
-        cfg.modelList.end()) {
-        cfg.modelList.push_back(cleanPath);
-        // 名字列表留一个空位：Save() 时由 ModelNaming 自动补默认名并去重。
-        cfg.modelNames.resize(cfg.modelList.size());
-    }
+    model_loader::AppendToModelList(cfg, cleanPath);
     return true;
 }
 
