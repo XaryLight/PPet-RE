@@ -143,6 +143,19 @@ private:
     /// 每帧处理输入事件（含控制台命令队列）。
     void ProcessInput();
 
+    // US-007：主循环分步。严格保持原有调用顺序与契约（清屏/单泵点/软限帧）。
+    /// 帧起始：统计（真实 dt 平滑/FPS/帧计数）+ 节流插件心跳。
+    void StepFrameStart(float rawDt, std::chrono::steady_clock::time_point now);
+
+    /// 场景推进：平台事件→输入→视口/清屏→台词→坐姿→插件覆盖→模型更新/渲染。
+    void StepScene(float deltaTime, const RenderContext& ctx);
+
+    /// 面板刷新：GL 错误采集 + 帧像素证据 + 诊断面板快照。
+    void StepPanel(const RenderContext& ctx, float deltaTime);
+
+    /// 软限帧：按场景自适应帧率睡眠到预算。
+    void StepPacing(std::chrono::steady_clock::time_point frameStart);
+
     /// 初始化控制台的处理器与 stdin 读取线程（在 Initialize 末尾调用）。
     void SetupConsole();
 

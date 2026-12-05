@@ -1249,6 +1249,221 @@ void App::ProcessInput() {
     console_.Poll();
 }
 
+void App::StepFrameStart(float rawDt, std::chrono::steady_clock::time_point now) {
+    // 帧统计用真实 dt（不 clamp），指数平滑后给诊断面板算 FPS / 帧时。
+    const float frameMs = rawDt * 1000.0f;
+    frameMsSmoothed_ = frameMsSmoothed_ <= 0.0f
+                           ? frameMs
+                           : frameMsSmoothed_ * 0.9f + frameMs * 0.1f;
+    // 饱和递增：即使极端情况下到达 uint64 上限也不回绕，
+    // 否则「每 N 帧自检」的差值判断会瞬间变成天文数字。
+    frameCount_ = stability::SaturatingIncrement(frameCount_);
+
+    // 需求 6：节流后的「帧心跳」事件（每秒一次），供插件做周期性逻辑，
+    // 避免每帧广播造成刷屏。fps 由平滑帧时换算。
+    if (std::chrono::duration<double>(now - lastPluginTick_).count() >= 1.0) {
+        lastPluginTick_ = now;
+        const float fps = frameMsSmoothed_ > 0.0f ? (1000.0f / frameMsSmoothed_) : 0.0f;
+        EmitPluginEvent(plugin::PluginEventKind::FrameTick, std::string(),
+                        {{"fps", std::to_string(static_cast<int>(fps))},
+                         {"frame", std::to_string(frameCount_)}});
+    }
+}
+
+void App::StepScene(float deltaTime, const RenderContext& ctx) {
+    window_.PollEvents();
+    // 维持置顶：在独占全屏游戏中窗口会被压到后面，需要周期性提升。
+    window_.UpdatePlatformState();
+    // Linux 托盘运行在独立线程，需要每帧把事件投递回主线程。
+    tray_.PumpEvents();
+
+    // 【Q5】全屏追踪关闭时不再轮询 OS 光标（Update 内部也有 running_ 守卫，
+    // 这里是第二道防线，避免任何无谓的跨进程查询）。
+    if (configStore_.config().fullscreenTracking) cursorTracker_.Update();
+
+    ProcessInput();
+
+    // 【Q4】每帧显式把 glViewport 设为 framebuffer 物理像素，且与
+    // ctx.viewportWidth/Height 严格一致。GL 默认视口是「上下文创建时」的
+    // framebuffer 尺寸，DPI / 窗口尺寸变化后不会自动跟着更新；早期主循环
+    // 从不设置 glViewport，导致投影矩阵（按逻辑尺寸算）与实际视口不一致。
+    // 必须在 ClearTransparent() 与 IModel::Render() 之前设置。
+    SetViewport(ctx.viewportWidth, ctx.viewportHeight);
+    // 每帧必须先清屏（颜色 + 深度），与 IModel::Render 的契约一致。
+    // 双缓冲交换后 back buffer 内容按 GL 规范是未定义的，深度缓冲也会
+    // 残留上一帧的值；不清屏时下一帧所有片元因深度相等被 GL_LESS 剔除，
+    // 结果是 draw calls / FPS / GL 错误全部正常，画面却全空。
+    // ClearTransparent() 内部会复位 colorMask / depthMask（半透明材质会
+    // 把 depthMask 留成 GL_FALSE，否则 glClear 清不掉深度）。
+    ClearTransparent();
+    // 先推进语言系统（台词/气泡/口型），把口型权重写进模型，
+    // 再 Update 让本帧的表情/口型生效。
+    TickDialogue(deltaTime);
+    // 缺陷 4 窗口坐姿：每帧查询前台窗口几何，喂给坐姿控制器做防抖决策；
+    // 上升/下降沿驱动模型状态机进入/退出 Sitting。窗口几何不可用（Wayland /
+    // 无前台窗口）时控制器自动站起，坐姿行为随之禁用。
+    {
+        Vec2 cursor{0.0f, 0.0f};
+        const bool haveCursor = GlobalCursorTracker::QueryCursor(cursor);
+        const WindowRect fg = WindowGeometry::ForegroundWindow();
+        const model::SitTarget target{fg.x, fg.y, fg.width, fg.height, fg.valid};
+        // 拿不到光标时给一个远离所有窗口的坐标，保证 NearTopEdge 恒为 false。
+        sittingController_.Update(target,
+                                  haveCursor ? cursor : Vec2(-1e9f, -1e9f),
+                                  deltaTime);
+        if (model_) {
+            if (sittingController_.JustSat()) model_->SetSitting(true);
+            else if (sittingController_.JustStood()) model_->SetSitting(false);
+        }
+    }
+    // 缺陷 5 行为契约：每帧收集插件请求的行为状态覆盖并仲裁，喂给模型状态机。
+    // 插件间冲突由 PluginManager 取最高优先级；与内置状态的最终仲裁由状态机完成。
+    if (model_) {
+        const auto override = pluginManager_.CollectBehaviorOverride();
+        if (override.has_value()) {
+            model_->SetBehaviorOverride(override->state, override->priority);
+        } else {
+            model_->ClearBehaviorOverride();
+        }
+        model_->Update(ctx);
+        model_->Render(ctx);
+    }
+}
+
+void App::StepPanel(const RenderContext& ctx, float deltaTime) {
+    // 先消费本帧 GL 错误：下面的帧像素读回内部会清空错误队列，
+    // 若放到读回之后再采集，真实错误会被吞掉。
+    const unsigned int frameGlError = ConsumeGlErrors();
+
+    // 帧像素证据：面板可见时每 200 ms 抓帧（顺带统计），面板不可见时
+    // 每 kEvidenceProbeFrames 帧做一次轻量读回自检，结果也写日志。
+    // 这样「draw calls 正常但帧缓冲全空」不打开面板也能被发现。
+    const bool refreshPanel = debugPanel_.ShouldRefresh();
+    // safeMode 下不做 glReadPixels：它是同步阻塞 GPU 的调用，渲染异常或
+    // 第三方 overlay 注入时可能长时间挂住主线程，反而放大卡顿。
+    if (!safeMode_ &&
+        (refreshPanel ||
+         stability::SafeDelta(frameCount_, lastEvidenceFrame_) >= kEvidenceProbeFrames)) {
+        CollectFrameEvidence(refreshPanel);
+    }
+
+    // 诊断面板：只有在可见且到达刷新时刻（200 ms）时才采集快照。
+    // IModel::DebugInfo() 会检查贴图文件是否存在，每帧做会有不必要的 IO。
+    if (refreshPanel) {
+        RuntimeStats stats;
+        stats.fps = frameMsSmoothed_ > 0.0f ? 1000.0f / frameMsSmoothed_ : 0.0f;
+        stats.frameMs = frameMsSmoothed_;
+        stats.deltaTime = deltaTime;
+        stats.frameCount = frameCount_;
+        stats.viewportWidth = ctx.viewportWidth;
+        stats.viewportHeight = ctx.viewportHeight;
+        stats.renderScale = ctx.renderScale;
+        stats.globalCursor = ctx.globalCursor;
+        stats.localCursor = ctx.localCursor;
+        stats.hasGlobalCursor = ctx.hasGlobalCursor;
+        stats.trackerRunning = cursorTracker_.IsRunning();
+        const auto desktop = cursorTracker_.Desktop();
+        stats.desktopWidth = desktop.width;
+        stats.desktopHeight = desktop.height;
+        stats.logPath = Logger::Path();
+        stats.glError = frameGlError;
+
+        // 语言系统运行时数据（供「表情与说话」诊断页签）。
+        if (dialogue_.BubbleEnabled() && !currentPhrase_.empty()) {
+            char dbuf[96];
+            std::snprintf(dbuf, sizeof(dbuf), "「%s」 %.0f%%",
+                          currentPhrase_.c_str(),
+                          static_cast<double>(dialogue_.Progress()) * 100.0);
+            stats.dialogueStatus = dbuf;
+        } else if (!dialogue_.BubbleEnabled()) {
+            stats.dialogueStatus = "台词气泡已关闭";
+        } else {
+            stats.dialogueStatus = "（沉默）";
+        }
+        stats.lipOpen = lipSync_.MouthOpen();
+        stats.lipForm = lipSync_.MouthForm();
+
+        // 帧缓冲像素证据：让「正常渲染」结论建立在真实像素上。
+        if (hasFrameEvidence_) {
+            stats.hasFrameEvidence = true;
+            stats.frameCoveragePercent = lastFrameStats_.coveragePercent;
+            stats.frameNonTransparent = lastFrameStats_.nonTransparent;
+            stats.frameTotalPixels = lastFrameStats_.totalPixels;
+            stats.frameEvidenceWidth = lastFrameStats_.width;
+            stats.frameEvidenceHeight = lastFrameStats_.height;
+        }
+        if (!lastPreviewPath_.empty()) {
+            stats.renderPreviewPath = lastPreviewPath_;
+            char note[160];
+            std::snprintf(note, sizeof(note),
+                          "渲染帧 %d x %d（非透明像素 %.2f%%，每 200 ms 抓取）",
+                          lastFrameStats_.width, lastFrameStats_.height,
+                          lastFrameStats_.coveragePercent);
+            stats.renderPreviewNote = note;
+        } else if (!lastEvidenceError_.empty()) {
+            stats.renderPreviewNote = "渲染帧抓取失败：" + lastEvidenceError_;
+        }
+
+        ModelDebugInfo info = model_ ? model_->DebugInfo() : ModelDebugInfo();
+        info.sourceArchive = lastFromZip_ ? lastPackage_.sourceArchive : std::string();
+        info.glError = frameGlError;
+        // 稳定 ID + 最近一次加载的详细错误（供诊断面板对照日志）。
+        info.modelId = model_ ? MakeModelId(info.path, info.type) : std::string();
+        if (!lastLoadError_.ok()) {
+            info.errorCategory = lastLoadError_.CategoryName();
+            info.errorDetails = lastLoadError_.details;
+            info.errorDetails.insert(info.errorDetails.begin(),
+                                     lastLoadError_.summary);
+        }
+        if (frameGlError != 0 && model_) {
+            info.renderingOk = false;
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "GL 错误码 %u", frameGlError);
+            info.renderStatus = buf;
+        }
+        // 模型后端的 renderingOk 只看「网格/GPU/GL 错误」，无法证明有像素。
+        // 这里用读回结果做最终裁决：一个非透明像素都没有 = 没出图。
+        if (hasFrameEvidence_ && model_ && lastFrameStats_.coveragePercent <= 0.0) {
+            info.renderingOk = false;
+            info.renderStatus = "帧缓冲为空：模型未出图（0% 覆盖率）";
+            info.errorCategory = "渲染无输出";
+            info.errorDetails = {
+                "帧缓冲读回 0 个非透明像素：draw calls、贴图、FPS 与 GL 错误"
+                "都可能正常，但屏幕上没有画面。",
+                "常见原因：渲染前未清屏（尤其深度缓冲 / glDepthMask 被半透明"
+                "材质置为 GL_FALSE）、视口为 0、窗口透明合成丢失 alpha。",
+                "排查：确认主循环每帧调用 ClearTransparent()，"
+                "并用 ppet_render_verify 对该模型做离屏渲染验证。",
+            };
+        }
+        debugPanel_.Update(info, stats);
+    }
+}
+
+void App::StepPacing(std::chrono::steady_clock::time_point frameStart) {
+    // 软限帧：glfwSwapInterval(1) 在部分驱动 / overlay 注入下会失效
+    // （实测 xvfb 下 200+ FPS）。高频刷新透明分层窗口会持续占用 DWM
+    // 合成与 GPU，一旦渲染异常就可能拖慢整个桌面，故按配置压到 60 FPS。
+    // 分场景自适应帧率（报告 4.1.3）：窗口隐藏/最小化时降到心跳帧率，
+    // 其余场景与既有逻辑一致。判断用 GLFW_VISIBLE，跨平台语义可靠。
+    const adaptive_fps::Scene scene =
+        (window_.Handle() != nullptr &&
+         glfwGetWindowAttrib(window_.Handle(), GLFW_VISIBLE) == GLFW_FALSE)
+            ? adaptive_fps::Scene::Hidden
+            : adaptive_fps::Scene::Active;
+    const int effectiveFps = adaptive_fps::EffectiveAdaptiveFps(
+        configuredMaxFps_, safeMode_, scene, adaptiveFpsEnabled_);
+    const double budget = stability::FrameBudgetSeconds(effectiveFps);
+    if (budget > 0.0) {
+        const double spent =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - frameStart).count();
+        if (spent < budget) {
+            std::this_thread::sleep_for(
+                std::chrono::duration<double>(budget - spent));
+        }
+    }
+}
+
 void App::Run() {
     using clock = std::chrono::steady_clock;
     auto last = clock::now();
@@ -1261,199 +1476,16 @@ void App::Run() {
         // 限制 dt 上限，避免窗口被拖动/挂起后出现跳变；
         // 同时把 NaN / 负数 / Inf 收敛掉，防止长期运行中出现一次坏帧污染姿态。
         const float deltaTime = stability::ClampDelta(dt);
-
-        // 帧统计用真实 dt（不 clamp），指数平滑后给诊断面板算 FPS / 帧时。
-        const float frameMs = dt * 1000.0f;
-        frameMsSmoothed_ = frameMsSmoothed_ <= 0.0f
-                               ? frameMs
-                               : frameMsSmoothed_ * 0.9f + frameMs * 0.1f;
-        // 饱和递增：即使极端情况下到达 uint64 上限也不回绕，
-        // 否则「每 N 帧自检」的差值判断会瞬间变成天文数字。
-        frameCount_ = stability::SaturatingIncrement(frameCount_);
-
-        // 需求 6：节流后的「帧心跳」事件（每秒一次），供插件做周期性逻辑，
-        // 避免每帧广播造成刷屏。fps 由平滑帧时换算。
-        {
-            const auto tickNow = clock::now();
-            if (std::chrono::duration<double>(tickNow - lastPluginTick_).count() >= 1.0) {
-                lastPluginTick_ = tickNow;
-                const float fps = frameMsSmoothed_ > 0.0f ? (1000.0f / frameMsSmoothed_) : 0.0f;
-                EmitPluginEvent(plugin::PluginEventKind::FrameTick, std::string(),
-                                {{"fps", std::to_string(static_cast<int>(fps))},
-                                 {"frame", std::to_string(frameCount_)}});
-            }
-        }
-
-        window_.PollEvents();
-        // 维持置顶：在独占全屏游戏中窗口会被压到后面，需要周期性提升。
-        window_.UpdatePlatformState();
-        // Linux 托盘运行在独立线程，需要每帧把事件投递回主线程。
-        tray_.PumpEvents();
-
-        // 【Q5】全屏追踪关闭时不再轮询 OS 光标（Update 内部也有 running_ 守卫，
-        // 这里是第二道防线，避免任何无谓的跨进程查询）。
-        if (configStore_.config().fullscreenTracking) cursorTracker_.Update();
-
-        ProcessInput();
+        StepFrameStart(dt, now);
 
         const RenderContext ctx = BuildRenderContext(deltaTime);
-        // 【Q4】每帧显式把 glViewport 设为 framebuffer 物理像素，且与
-        // ctx.viewportWidth/Height 严格一致。GL 默认视口是「上下文创建时」的
-        // framebuffer 尺寸，DPI / 窗口尺寸变化后不会自动跟着更新；早期主循环
-        // 从不设置 glViewport，导致投影矩阵（按逻辑尺寸算）与实际视口不一致。
-        // 必须在 ClearTransparent() 与 IModel::Render() 之前设置。
-        SetViewport(ctx.viewportWidth, ctx.viewportHeight);
-        // 每帧必须先清屏（颜色 + 深度），与 IModel::Render 的契约一致。
-        // 双缓冲交换后 back buffer 内容按 GL 规范是未定义的，深度缓冲也会
-        // 残留上一帧的值；不清屏时下一帧所有片元因深度相等被 GL_LESS 剔除，
-        // 结果是 draw calls / FPS / GL 错误全部正常，画面却全空。
-        // ClearTransparent() 内部会复位 colorMask / depthMask（半透明材质会
-        // 把 depthMask 留成 GL_FALSE，否则 glClear 清不掉深度）。
-        ClearTransparent();
-        // 先推进语言系统（台词/气泡/口型），把口型权重写进模型，
-        // 再 Update 让本帧的表情/口型生效。
-        TickDialogue(deltaTime);
-        // 缺陷 4 窗口坐姿：每帧查询前台窗口几何，喂给坐姿控制器做防抖决策；
-        // 上升/下降沿驱动模型状态机进入/退出 Sitting。窗口几何不可用（Wayland /
-        // 无前台窗口）时控制器自动站起，坐姿行为随之禁用。
-        {
-            Vec2 cursor{0.0f, 0.0f};
-            const bool haveCursor = GlobalCursorTracker::QueryCursor(cursor);
-            const WindowRect fg = WindowGeometry::ForegroundWindow();
-            const model::SitTarget target{fg.x, fg.y, fg.width, fg.height, fg.valid};
-            // 拿不到光标时给一个远离所有窗口的坐标，保证 NearTopEdge 恒为 false。
-            sittingController_.Update(target,
-                                      haveCursor ? cursor : Vec2(-1e9f, -1e9f),
-                                      deltaTime);
-            if (model_) {
-                if (sittingController_.JustSat()) model_->SetSitting(true);
-                else if (sittingController_.JustStood()) model_->SetSitting(false);
-            }
-        }
-        // 缺陷 5 行为契约：每帧收集插件请求的行为状态覆盖并仲裁，喂给模型状态机。
-        // 插件间冲突由 PluginManager 取最高优先级；与内置状态的最终仲裁由状态机完成。
-        if (model_) {
-            const auto override = pluginManager_.CollectBehaviorOverride();
-            if (override.has_value()) {
-                model_->SetBehaviorOverride(override->state, override->priority);
-            } else {
-                model_->ClearBehaviorOverride();
-            }
-            model_->Update(ctx);
-            model_->Render(ctx);
-        }
+        StepScene(deltaTime, ctx);
 
         // 设置界面是独立 Qt 窗口；每帧手动驱动 Qt 事件分发，
         // 与 GLFW 主循环共用同一条主线程（无需独立 Qt 线程）。
         settingsPanel_.PumpEvents();
 
-        // 先消费本帧 GL 错误：下面的帧像素读回内部会清空错误队列，
-        // 若放到读回之后再采集，真实错误会被吞掉。
-        const unsigned int frameGlError = ConsumeGlErrors();
-
-        // 帧像素证据：面板可见时每 200 ms 抓帧（顺带统计），面板不可见时
-        // 每 kEvidenceProbeFrames 帧做一次轻量读回自检，结果也写日志。
-        // 这样「draw calls 正常但帧缓冲全空」不打开面板也能被发现。
-        const bool refreshPanel = debugPanel_.ShouldRefresh();
-        // safeMode 下不做 glReadPixels：它是同步阻塞 GPU 的调用，渲染异常或
-        // 第三方 overlay 注入时可能长时间挂住主线程，反而放大卡顿。
-        if (!safeMode_ &&
-            (refreshPanel ||
-             stability::SafeDelta(frameCount_, lastEvidenceFrame_) >= kEvidenceProbeFrames)) {
-            CollectFrameEvidence(refreshPanel);
-        }
-
-        // 诊断面板：只有在可见且到达刷新时刻（200 ms）时才采集快照。
-        // IModel::DebugInfo() 会检查贴图文件是否存在，每帧做会有不必要的 IO。
-        if (refreshPanel) {
-            RuntimeStats stats;
-            stats.fps = frameMsSmoothed_ > 0.0f ? 1000.0f / frameMsSmoothed_ : 0.0f;
-            stats.frameMs = frameMsSmoothed_;
-            stats.deltaTime = deltaTime;
-            stats.frameCount = frameCount_;
-            stats.viewportWidth = ctx.viewportWidth;
-            stats.viewportHeight = ctx.viewportHeight;
-            stats.renderScale = ctx.renderScale;
-            stats.globalCursor = ctx.globalCursor;
-            stats.localCursor = ctx.localCursor;
-            stats.hasGlobalCursor = ctx.hasGlobalCursor;
-            stats.trackerRunning = cursorTracker_.IsRunning();
-            const auto desktop = cursorTracker_.Desktop();
-            stats.desktopWidth = desktop.width;
-            stats.desktopHeight = desktop.height;
-            stats.logPath = Logger::Path();
-            stats.glError = frameGlError;
-
-            // 语言系统运行时数据（供「表情与说话」诊断页签）。
-            if (dialogue_.BubbleEnabled() && !currentPhrase_.empty()) {
-                char dbuf[96];
-                std::snprintf(dbuf, sizeof(dbuf), "「%s」 %.0f%%",
-                              currentPhrase_.c_str(),
-                              static_cast<double>(dialogue_.Progress()) * 100.0);
-                stats.dialogueStatus = dbuf;
-            } else if (!dialogue_.BubbleEnabled()) {
-                stats.dialogueStatus = "台词气泡已关闭";
-            } else {
-                stats.dialogueStatus = "（沉默）";
-            }
-            stats.lipOpen = lipSync_.MouthOpen();
-            stats.lipForm = lipSync_.MouthForm();
-
-            // 帧缓冲像素证据：让「正常渲染」结论建立在真实像素上。
-            if (hasFrameEvidence_) {
-                stats.hasFrameEvidence = true;
-                stats.frameCoveragePercent = lastFrameStats_.coveragePercent;
-                stats.frameNonTransparent = lastFrameStats_.nonTransparent;
-                stats.frameTotalPixels = lastFrameStats_.totalPixels;
-                stats.frameEvidenceWidth = lastFrameStats_.width;
-                stats.frameEvidenceHeight = lastFrameStats_.height;
-            }
-            if (!lastPreviewPath_.empty()) {
-                stats.renderPreviewPath = lastPreviewPath_;
-                char note[160];
-                std::snprintf(note, sizeof(note),
-                              "渲染帧 %d x %d（非透明像素 %.2f%%，每 200 ms 抓取）",
-                              lastFrameStats_.width, lastFrameStats_.height,
-                              lastFrameStats_.coveragePercent);
-                stats.renderPreviewNote = note;
-            } else if (!lastEvidenceError_.empty()) {
-                stats.renderPreviewNote = "渲染帧抓取失败：" + lastEvidenceError_;
-            }
-
-            ModelDebugInfo info = model_ ? model_->DebugInfo() : ModelDebugInfo();
-            info.sourceArchive = lastFromZip_ ? lastPackage_.sourceArchive : std::string();
-            info.glError = frameGlError;
-            // 稳定 ID + 最近一次加载的详细错误（供诊断面板对照日志）。
-            info.modelId = model_ ? MakeModelId(info.path, info.type) : std::string();
-            if (!lastLoadError_.ok()) {
-                info.errorCategory = lastLoadError_.CategoryName();
-                info.errorDetails = lastLoadError_.details;
-                info.errorDetails.insert(info.errorDetails.begin(),
-                                         lastLoadError_.summary);
-            }
-            if (frameGlError != 0 && model_) {
-                info.renderingOk = false;
-                char buf[64];
-                std::snprintf(buf, sizeof(buf), "GL 错误码 %u", frameGlError);
-                info.renderStatus = buf;
-            }
-            // 模型后端的 renderingOk 只看「网格/GPU/GL 错误」，无法证明有像素。
-            // 这里用读回结果做最终裁决：一个非透明像素都没有 = 没出图。
-            if (hasFrameEvidence_ && model_ && lastFrameStats_.coveragePercent <= 0.0) {
-                info.renderingOk = false;
-                info.renderStatus = "帧缓冲为空：模型未出图（0% 覆盖率）";
-                info.errorCategory = "渲染无输出";
-                info.errorDetails = {
-                    "帧缓冲读回 0 个非透明像素：draw calls、贴图、FPS 与 GL 错误"
-                    "都可能正常，但屏幕上没有画面。",
-                    "常见原因：渲染前未清屏（尤其深度缓冲 / glDepthMask 被半透明"
-                    "材质置为 GL_FALSE）、视口为 0、窗口透明合成丢失 alpha。",
-                    "排查：确认主循环每帧调用 ClearTransparent()，"
-                    "并用 ppet_render_verify 对该模型做离屏渲染验证。",
-                };
-            }
-            debugPanel_.Update(info, stats);
-        }
+        StepPanel(ctx, deltaTime);
         // 缺陷 2.4.6：SettingsPanel::PumpEvents() 已在本帧早些时候驱动全局 Qt
         // 事件队列（QApplication::processEvents 是全局泵，不分面板）。这里再调
         // DebugPanel::PumpEvents() 是同一队列的第二次泵，基本空转；保留单一
@@ -1461,27 +1493,7 @@ void App::Run() {
 
         window_.SwapBuffers();
 
-        // 软限帧：glfwSwapInterval(1) 在部分驱动 / overlay 注入下会失效
-        // （实测 xvfb 下 200+ FPS）。高频刷新透明分层窗口会持续占用 DWM
-        // 合成与 GPU，一旦渲染异常就可能拖慢整个桌面，故按配置压到 60 FPS。
-        // 分场景自适应帧率（报告 4.1.3）：窗口隐藏/最小化时降到心跳帧率，
-        // 其余场景与既有逻辑一致。判断用 GLFW_VISIBLE，跨平台语义可靠。
-        const adaptive_fps::Scene scene =
-            (window_.Handle() != nullptr &&
-             glfwGetWindowAttrib(window_.Handle(), GLFW_VISIBLE) == GLFW_FALSE)
-                ? adaptive_fps::Scene::Hidden
-                : adaptive_fps::Scene::Active;
-        const int effectiveFps = adaptive_fps::EffectiveAdaptiveFps(
-            configuredMaxFps_, safeMode_, scene, adaptiveFpsEnabled_);
-        const double budget = stability::FrameBudgetSeconds(effectiveFps);
-        if (budget > 0.0) {
-            const double spent =
-                std::chrono::duration<double>(clock::now() - now).count();
-            if (spent < budget) {
-                std::this_thread::sleep_for(
-                    std::chrono::duration<double>(budget - spent));
-            }
-        }
+        StepPacing(now);
     }
 }
 
