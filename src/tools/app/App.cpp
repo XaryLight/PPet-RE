@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QString>
 
+#include <src/tools/app/TrayMenuBuilder.hpp>
 #include <src/tools/core/AdaptiveFps.hpp>
 #include <src/tools/core/DpiLayout.hpp>
 #include <src/tools/core/WindowFit.hpp>
@@ -98,19 +99,7 @@ std::string MakeModelId(const std::string& path, ModelType type) {
     return buf;
 }
 
-/// 表情预设 id -> 本地化显示名。
-///
-/// 预设 id 是 ExpressionDirector 的固定契约（neutral/happy/…），
-/// 显示名走 i18n，未知 id 原样返回（自定义预设也能正常显示）。
-std::string ExpressionPresetLabel(const Strings& s, const std::string& id) {
-    if (id == "neutral") return s.expressionNeutral;
-    if (id == "happy") return s.expressionHappy;
-    if (id == "relaxed") return s.expressionRelaxed;
-    if (id == "angry") return s.expressionAngry;
-    if (id == "sad") return s.expressionSad;
-    if (id == "surprised") return s.expressionSurprised;
-    return id;
-}
+// 表情预设 id -> 显示名的映射已迁到 TrayMenuBuilder::ExpressionPresetLabel（US-003）。
 
 }  // namespace
 
@@ -911,100 +900,18 @@ void App::RebuildTrayMenu() {
     const auto& cfg = configStore_.config();
     strings_ = GetStrings(cfg.language);
 
-    using Item = TrayMenuItem;
-
-    std::vector<Item> items;
-    // 字段顺序：type, label, id, checked, enabled, subItems, accelerator
-    items.push_back({Item::Type::Checkbox, strings_.alwaysOnTop, kIdAlwaysOnTop,
-                     cfg.alwaysOnTop, true, {}, "Ctrl+T"});
-    items.push_back({Item::Type::Checkbox, strings_.tools, kIdShowTool, showTool_, true, {},
-                     "Ctrl+B"});
-    items.push_back({Item::Type::Checkbox, strings_.ignoreMouseEvents, kIdIgnoreMouse,
-                     cfg.ignoreMouseEvents, true, {}, "Ctrl+I"});
-    items.push_back({Item::Type::Action, strings_.settings, kIdSettings, false, true, {},
-                     "Ctrl+,"});
-    // 窗口位置控制：透明无边框窗口一旦跑出桌面就没有可点的地方，只能靠托盘救回。
-    items.push_back({Item::Type::Action, strings_.resetPosition, kIdResetPosition,
-                     false, true, {}, ""});
-    items.push_back({Item::Type::Checkbox, strings_.moveWindow, kIdMoveWindow,
-                     moveMode_, true, {}, ""});
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-    items.push_back({Item::Type::Action, strings_.prevModel, kIdPrevModel, false, true, {},
-                     "Ctrl+P"});
-    items.push_back({Item::Type::Action, strings_.nextModel, kIdNextModel, false, true, {},
-                     "Ctrl+N"});
-    // 导入模型：当前没有独立设置窗口，这里直接用系统文件对话框加载，
-    // 让桌宠在透明窗口里至少能显示出来（否则窗口内容为空）。
-    items.push_back({Item::Type::Action, strings_.importModel, kIdImportModel, false, true, {},
-                     "Ctrl+O"});
-
-    // 表情子菜单：列出模型支持的全部表情预设（经 model_->ExpressionPresetIds()）。
-    // 模型无表情或尚未加载时，放一条禁用提示。
-    {
-        std::vector<Item> exprItems;
-        if (model_) {
-            const std::vector<std::string> presetIds = model_->ExpressionPresetIds();
-            if (presetIds.empty()) {
-                exprItems.push_back({Item::Type::Action, strings_.noExpressions,
-                                     kIdExpressions, false, false, {}, ""});
-            } else {
-                for (const std::string& id : presetIds) {
-                    exprItems.push_back({Item::Type::Action,
-                                         ExpressionPresetLabel(strings_, id),
-                                         std::string(kExprPrefix) + id, false, true, {}, ""});
-                }
-            }
-        } else {
-            exprItems.push_back({Item::Type::Action, strings_.noExpressions,
-                                 kIdExpressions, false, false, {}, ""});
-        }
-        items.push_back({Item::Type::Submenu, strings_.expressionMenu, kIdExpressions,
-                         false, true, exprItems, ""});
+    tray_menu_builder::Input input;
+    input.config = cfg;
+    input.strings = strings_;
+    input.showTool = showTool_;
+    input.moveMode = moveMode_;
+    input.bubbleEnabled = bubbleEnabled_;
+    input.hasModel = static_cast<bool>(model_);
+    if (model_) {
+        input.expressionIds = model_->ExpressionPresetIds();
+        input.randomIdleExpression = model_->RandomIdleExpression();
     }
-    // 待机随机表情：桌宠每隔 8~20 秒自己换一个表情（对齐 VRM-VPet 的随机表情）。
-    items.push_back({Item::Type::Checkbox, strings_.randomExpression, kIdRandomExpr,
-                     model_ && model_->RandomIdleExpression(), true, {}, ""});
-    // 立即随机一个表情：不等下一次自动触发，立刻抽一个。
-    items.push_back({Item::Type::Action, strings_.randomExpressionNow, kIdRandomExprNow,
-                     false, true, {}, ""});
-    // 说一句：随机抽一条台词（含问候/思考/工作等状态），供用户主动触发。
-    items.push_back({Item::Type::Action, strings_.sayPhrase, kIdSayPhrase, false, true, {},
-                     ""});
-    // 台词气泡：开关（默认开启；关闭后桌宠照常动嘴，只是不显示文字气泡）。
-    items.push_back({Item::Type::Checkbox, strings_.bubble, kIdBubble, bubbleEnabled_, true, {},
-                     ""});
-
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-
-    // 语言子菜单
-    {
-        std::vector<Item> langItems;
-        langItems.push_back({Item::Type::Radio, "简体中文", kIdLangZh,
-                             cfg.language == Language::Chinese, true, {}, ""});
-        langItems.push_back({Item::Type::Radio, "English", kIdLangEn,
-                             cfg.language == Language::English, true, {}, ""});
-        items.push_back({Item::Type::Submenu, strings_.language, kIdLanguage, false, true,
-                         langItems, ""});
-    }
-
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-    items.push_back({Item::Type::Action, strings_.reRender, kIdReload, false, true, {},
-                     "Ctrl+R"});
-    // 「模型诊断」= 合并后的唯一调试/分析入口：打开 Qt 诊断面板 +
-    // 把桌面/追踪/模型诊断摘要写入 last.log（保留原「调试」的日志能力）。
-    items.push_back({Item::Type::Action, strings_.debugPanel, kIdDebugPanel, false, true, {},
-                     "Ctrl+Shift+D"});
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-    items.push_back({Item::Type::Action, strings_.openAtLogin, kIdOpenAtLogin,
-                     cfg.openAtLogin, true, {}, ""});
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-    items.push_back({Item::Type::Action, strings_.feedback, kIdFeedback, false, true, {},
-                     ""});
-    items.push_back({Item::Type::Action, strings_.about, kIdAbout, false, true, {}, ""});
-    items.push_back({Item::Type::Separator, "", "", false, true, {}, ""});
-    items.push_back({Item::Type::Action, strings_.quit, kIdQuit, false, true, {}, ""});
-
-    tray_.UpdateMenu(items);
+    tray_.UpdateMenu(tray_menu_builder::Build(input));
 }
 
 void App::OnTrayItem(const std::string& id, bool checked) {
