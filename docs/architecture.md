@@ -25,6 +25,8 @@ PPet/
 │       │   ├── MotionRecognizer.*  # ★ 动作文件/组名语义识别（待机/触摸/表情 + 区域映射）
 │       │   └── ...
 │       ├── platform/           # 窗口、托盘、开机启动、光标追踪、文件对话框
+│       │   ├── TrayMenuTree.*      # ★ 托盘菜单树扁平化（纯逻辑，三平台共用；US-001）
+│       │   └── ...
 │       ├── plugin/             # ★ 插件系统：IPlugin / PluginManager / 事件总线 / 内置示例插件
 │       └── render/             # Renderer / Camera / RenderUtils / FrameCapture
 ├── api/                    # ★ 外部 SDK / 第三方库的引用与适配层

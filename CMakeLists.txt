@@ -577,6 +577,7 @@ endif()
 set(PPET_PLATFORM_SOURCES
     src/tools/platform/Window.cpp
     src/tools/platform/Tray.cpp
+    src/tools/platform/TrayMenuTree.cpp
     src/tools/platform/AutoStart.cpp
     src/tools/platform/OpenExternal.cpp
     src/tools/platform/FileDialog.cpp
@@ -1449,6 +1450,12 @@ ppet_add_simple_test(touch_reaction_selector tools/touch_reaction_selector_test.
 # 窗口坐姿控制器（缺陷 4）：光标靠近窗口上边缘防抖坐下 / 窗口丢失站起 / 锚点
 # 跟随。纯逻辑头文件，不依赖平台层。
 ppet_add_simple_test(window_sitting_controller tools/window_sitting_controller_test.cpp)
+
+# US-001：托盘菜单树扁平化算法（平台中立纯逻辑）。TrayMenuTree.cpp 只依赖
+# Tray.hpp 的类型，不碰平台 API / GL，故三个配置都能编译并单测。
+ppet_add_simple_test(tray_menu_tree
+    tools/tray_menu_tree_test.cpp
+    src/tools/platform/TrayMenuTree.cpp)
 
 # 内置骨骼动作（VRM-VPet 风格：点头 / 摇头 / 挥手）：播放器 + 关键帧插值，
 # 纯逻辑，不依赖渲染层。

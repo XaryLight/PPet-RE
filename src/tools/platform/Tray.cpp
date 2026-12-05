@@ -6,6 +6,7 @@
 //   平台层把该索引编码进命令 ID（Windows）或 tag（macOS），
 //   用户选中后回传到 Tray::NotifyItemSelected(index)。
 #include <src/tools/platform/Tray.hpp>
+#include <src/tools/platform/TrayMenuTree.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -76,66 +77,9 @@
 namespace ppet {
 namespace {
 
-/// 展开菜单树：生成扁平列表、顶层项索引与每个父项的子项数量。
-///
-/// 扁平顺序为「父项在前、子项紧随其后递归展开」，与 Tray::NotifyItemSelected
-/// 使用的索引完全一致，因此平台层可以用扁平索引 O(1) 定位任意菜单项。
-///
-/// @param tree           菜单树
-/// @param flat          输出：扁平后的菜单项（subItems 已清空）
-/// @param topLevelIndices 输出：顶层菜单项在扁平列表中的索引
-/// @param childCounts   输出：扁平列表每一项的子菜单项数量（非子菜单项为 0）
-#if defined(__linux__)
-void FlattenMenuTree(const std::vector<TrayMenuItem>& tree, std::vector<TrayMenuItem>* flat,
-                     std::vector<int>* topLevelIndices, std::vector<int>* childCounts) {
-    flat->clear();
-    topLevelIndices->clear();
-    childCounts->clear();
-    std::function<void(const std::vector<TrayMenuItem>&, bool)> walk =
-        [&](const std::vector<TrayMenuItem>& list, bool isTopLevel) {
-            for (const TrayMenuItem& item : list) {
-                const int index = static_cast<int>(flat->size());
-                TrayMenuItem copy = item;
-                copy.subItems.clear();
-                flat->push_back(std::move(copy));
-                childCounts->push_back(item.type == TrayMenuItem::Type::Submenu
-                                           ? static_cast<int>(item.subItems.size())
-                                           : 0);
-                if (isTopLevel) topLevelIndices->push_back(index);
-                if (item.type == TrayMenuItem::Type::Submenu) walk(item.subItems, false);
-            }
-        };
-    walk(tree, true);
-}
-#endif  // __linux__
-
-#if defined(_WIN32) || defined(__APPLE__)
-/// 计算顶层菜单项的扁平索引（子菜单项的索引 = 父索引 + 1 + 位置）。
-std::vector<int> ComputeTopLevelIndices(const std::vector<TrayMenuItem>& items) {
-    std::vector<int> topLevel;
-    int counter = 0;
-    std::function<void(const std::vector<TrayMenuItem>&, bool)> walk =
-        [&](const std::vector<TrayMenuItem>& list, bool isTopLevel) {
-            for (const TrayMenuItem& item : list) {
-                const int index = counter++;
-                if (isTopLevel) topLevel.push_back(index);
-                if (item.type == TrayMenuItem::Type::Submenu) walk(item.subItems, false);
-            }
-        };
-    walk(items, true);
-    return topLevel;
-}
-
-/// 子菜单项的扁平索引：父索引 + 1 + 位置。
-std::vector<int> ComputeSubmenuIndices(int parentFlatIndex, std::size_t count) {
-    std::vector<int> indices;
-    indices.reserve(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        indices.push_back(parentFlatIndex + 1 + static_cast<int>(i));
-    }
-    return indices;
-}
-#endif
+/// 菜单树的平台中立扁平化算法（FlattenMenuTree / ComputeTopLevelIndices /
+/// ComputeSubmenuIndices）已抽到 src/tools/platform/TrayMenuTree.hpp/.cpp，
+/// 三个平台共用同一份实现，避免各写一份重复的 walk。见 US-001。
 
 #if !defined(__APPLE__)
 
@@ -370,7 +314,8 @@ struct Tray::Impl {
             }
             if (item.type == TrayMenuItem::Type::Submenu) {
                 HMENU sub = BuildMenu(nullptr, item.subItems,
-                                      ComputeSubmenuIndices(flatIndex, item.subItems.size()));
+                                      tray_menu::ComputeSubmenuIndices(
+                                          flatIndex, item.subItems.size()));
                 std::wstring label = ToWide(item.label);
                 AppendMenuW(result, MF_POPUP | (item.enabled ? 0u : MF_GRAYED),
                            reinterpret_cast<UINT_PTR>(sub), label.c_str());
@@ -404,7 +349,7 @@ struct Tray::Impl {
             DestroyMenu(menu);
             menu = nullptr;
         }
-        topLevelIndices = ComputeTopLevelIndices(items);
+        topLevelIndices = tray_menu::ComputeTopLevelIndices(items);
         menu = BuildMenu(nullptr, items, topLevelIndices);
     }
 
@@ -497,8 +442,8 @@ struct Tray::Impl {
             }
             if (item.type == TrayMenuItem::Type::Submenu) {
                 NSMenu* submenu = BuildMenu(item.subItems,
-                                            ComputeSubmenuIndices(flatIndex,
-                                                                  item.subItems.size()));
+                                            tray_menu::ComputeSubmenuIndices(
+                                                flatIndex, item.subItems.size()));
                 [menuItem setSubmenu:submenu];
                 // setSubmenu: 会持有子菜单，这里交出自己那一份引用。
                 PPET_RELEASE(submenu);
@@ -511,7 +456,7 @@ struct Tray::Impl {
     }
 
     void RebuildMenu() {
-        topLevelIndices = ComputeTopLevelIndices(items);
+        topLevelIndices = tray_menu::ComputeTopLevelIndices(items);
         NSMenu* menu = BuildMenu(items, topLevelIndices);
         // setMenu: 会替换并释放旧菜单，同时持有新菜单。
         [statusItem setMenu:menu];
@@ -868,7 +813,12 @@ struct Tray::Impl {
         for (const X11Command& command : local) {
             switch (command.kind) {
                 case X11Command::Kind::UpdateMenu:
-                    FlattenMenuTree(command.items, &flatItems, &topLevelIndices, &childCounts);
+                    {
+                        const tray_menu::FlatMenu flat = tray_menu::FlattenMenuTree(command.items);
+                        flatItems = flat.items;
+                        topLevelIndices = flat.topLevelIndices;
+                        childCounts = flat.childCounts;
+                    }
                     CloseAllMenus();
                     break;
                 case X11Command::Kind::SetIcon:
