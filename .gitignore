@@ -44,6 +44,9 @@ api/live2d/csdk/
 src/csdk/
 third_party/Cubism/
 
+# ===== Cubism SDK 整包（专有许可，不可随仓库分发）=====
+CubismSdkForNative-5-r.5/
+
 # ===== 大型下载模型样本（可用脚本重新下载，不入库） =====
 tools/testdata/sample_vrm1_twist.vrm
 
@@ -60,3 +63,8 @@ imgui.ini
 last.log
 ppet_render_verify.log
 verify_report/
+
+# ===== DSH 评估产物（不入库）=====
+RE_EVALUATION_RENDER_UX.md
+PROJECT_EVALUATION.md
+directory_tree.txt

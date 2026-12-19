@@ -29,12 +29,12 @@ struct SitTarget {
     float height = 0.0f;
     bool valid = false;
 
-    float TopY() const { return y; }
-    float CenterX() const { return x + width * 0.5f; }
-    bool Contains(float cx, float cy) const {
+    [[nodiscard]] float TopY() const { return y; }
+    [[nodiscard]] float CenterX() const { return x + width * 0.5f; }
+    [[nodiscard]] bool Contains(float cx, float cy) const {
         return valid && cx >= x && cx <= x + width && cy >= y && cy <= y + height;
     }
-    bool Empty() const { return !valid || width <= 0.0f || height <= 0.0f; }
+    [[nodiscard]] bool Empty() const { return !valid || width <= 0.0f || height <= 0.0f; }
 };
 
 /// 窗口坐姿控制器。线程不安全，仅在渲染主线程调用。
@@ -53,7 +53,7 @@ public:
     explicit WindowSittingController(Config config) : config_(config) {}
 
     void SetConfig(const Config& config) { config_ = config; }
-    const Config& GetConfig() const { return config_; }
+    [[nodiscard]] const Config& GetConfig() const { return config_; }
 
     /// 每帧调用：注入目标窗口矩形与光标位置，推进防抖并更新坐姿状态。
     void Update(const SitTarget& target, const Vec2& cursor, float dt) {
@@ -61,7 +61,7 @@ public:
         justStood_ = false;
         if (!(dt > 0.0f)) return;
 
-        const bool near = !target.Empty() && NearTopEdge(target, cursor);
+        bool nr = !target.Empty() && NearTopEdge(target, cursor);
 
         if (sitting_) {
             // 坐姿目标丢失（窗口关闭 / 最小化）：立即站起，触发「下落 / 站起」过渡。
@@ -71,14 +71,14 @@ public:
             }
             // 坐姿锚点跟随窗口移动（窗口被拖动时角色跟着走）。
             anchor_ = target;
-            if (near) {
+            if (nr) {
                 leaveTimer_ = 0.0f;
             } else {
                 leaveTimer_ += dt;
                 if (leaveTimer_ >= config_.leaveSeconds) Stand();
             }
         } else {
-            if (near) {
+            if (nr) {
                 settleTimer_ += dt;
                 if (settleTimer_ >= config_.settleSeconds) Sit(target);
             } else {
