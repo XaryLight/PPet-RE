@@ -28,9 +28,6 @@
 
 namespace ppet::live2d {
 
-
-namespace cubism = ppet::live2d::cubism;
-
 /// 把纯逻辑渲染计划里的混合因子翻译成 GL 常量。
 /// 这层映射放在 GL 侧，CubismRenderPlan.hpp 才能保持零依赖、可单测。
 inline GLenum ToGlBlendFactor(BlendFactor factor) {
