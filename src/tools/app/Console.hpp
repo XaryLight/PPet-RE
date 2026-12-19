@@ -76,6 +76,12 @@ public:
     /// 打印一行到 stdout（与日志 stderr 分离）。
     static void Print(const std::string& text);
 
+    /// 控制台是否正在交互式等待用户输入（供 Logger 协调：避免日志打断输入行）。
+    static bool IsActive();
+
+    /// Logger 输出日志后调用，在输入行被日志覆盖后重新绘制 prompt + 当前输入。
+    static void RedrawAfterLog();
+
 private:
     struct State {
         /// 待执行命令队列上限。

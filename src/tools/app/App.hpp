@@ -70,6 +70,9 @@ public:
     /// 分场景自适应帧率（报告 4.1.3）：默认开启，仅在窗口隐藏/最小化时降心跳帧率。
     void SetAdaptiveFps(bool on) { render_.adaptiveFpsEnabled = on; }
 
+    /// 配置文件路径覆盖：由 main 解析 ppet.ini 或 --config=<path> 后调用，须在 Initialize 之前。
+    void SetConfigPath(const std::string& path) { runtime_.configPath = path; }
+
 private:
     /// 加载指定路径的模型（精简版，只取字符串错误，不弹窗）。
     bool LoadModel(const std::string& path, std::string& error);

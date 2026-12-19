@@ -766,6 +766,7 @@ set(PPET_CORE_SOURCES
     src/tools/core/Config.cpp
     src/tools/core/Doctor.cpp
     src/tools/core/I18n.cpp
+    src/tools/core/IniConfig.cpp
     src/tools/core/RuntimeStatsExport.cpp
     src/tools/core/LanguageDetect.cpp
     src/tools/core/Log.cpp

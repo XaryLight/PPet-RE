@@ -1,0 +1,17 @@
+; PPet 启动配置文件（ppet.ini）
+; 这个文件放在 PPet 的工作目录下（通常就是 ppet.exe 所在目录）。
+; 不支持时删除即可——程序会自动使用默认值。
+;
+; 所有选项都可以在 [ppet] 段下设置：
+
+[ppet]
+
+; 是否自动启动交互式控制台（true / false / 1 / 0 / yes / no）
+; 命令行 --console 优先级更高，会覆盖这里的设置
+console = false
+
+; 配置文件放在哪里：
+;   global = 系统全局位置（Windows: %APPDATA%/PPet/config.json；Linux: ~/.config/PPet/config.json）
+;   local  = 工作目录（./ppet-config.json），适合便携版 / U盘运行
+; 命令行 --config=<路径> 优先级更高
+config_location = global

@@ -98,6 +98,12 @@ public:
     /// 供单元测试预览真实写出效果。
     static std::string FormatMultiLine(LogLevel level, const std::source_location& loc,
                                        const char* tag, std::string_view message);
+
+    /// 注册回调：Logger 每次向 stderr 写完一行后调用（入参为已写入的整行文本）。
+    /// 典型用途：Console 回调自己重绘 prompt + 当前输入，避免日志打断输入行。
+    /// 传 nullptr 取消注册。
+    using StderrCallback = void (*)(const char* line);
+    static void SetStderrCallback(StderrCallback cb);
 };
 
 /// 变参包装：供宏调用（tag 为 nullptr 时自动从文件名推导）。

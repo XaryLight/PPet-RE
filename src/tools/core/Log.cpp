@@ -3,6 +3,7 @@
 #include <src/tools/core/Log.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -39,6 +40,9 @@ std::chrono::steady_clock::time_point g_start = std::chrono::steady_clock::now()
 std::chrono::steady_clock::time_point g_last = g_start;
 /// 多行消息开关：默认开启，见 Log.hpp。由 g_mutex 保护。
 bool g_multiLine = true;
+
+/// Logger::StderrCallback：每次写 stderr 后调用（Console 用它重绘输入行）。
+Logger::StderrCallback g_stderrCallback = nullptr;
 
 /// 单次写入的上限（超出部分截断，防止一条畸形日志打爆内存/磁盘）。
 constexpr std::size_t kMessageBufferSize = 8192;
@@ -375,6 +379,10 @@ bool Logger::MultiLine() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_multiLine;
 }
+void Logger::SetStderrCallback(StderrCallback cb) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_stderrCallback = cb;
+}
 std::string Logger::Path() {
     std::lock_guard<std::mutex> lock(g_mutex);
     return g_path;  // 返回副本，调用方不接触内部字符串，消除无锁引用（缺陷 2.1.9）。
@@ -430,6 +438,7 @@ void Logger::WriteV(LogLevel level, const std::source_location& loc,
     if (Underlying(level) >= Underlying(g_consoleLevel)) {
         std::fputs(entry.c_str(), stderr);
         std::fflush(stderr);
+        if (g_stderrCallback) g_stderrCallback(entry.c_str());
     }
     // 文件：UTF-8（含 BOM），与控制台内容一致，但不再被当成 GBK 解释。
     if (g_file) {

@@ -27,6 +27,9 @@ core.*
 *.swo
 *~
 
+# ===== 本地配置（ppet.ini.example 是模板，ppet.ini 是用户本地配置） =====
+ppet.ini
+
 # ===== 操作系统 =====
 .DS_Store
 Thumbs.db

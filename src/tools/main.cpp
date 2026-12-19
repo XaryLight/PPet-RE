@@ -20,6 +20,7 @@
 
 #include <src/tools/app/App.hpp>
 #include <src/tools/core/Log.hpp>
+#include <src/tools/core/IniConfig.hpp>
 #include <src/tools/platform/CrashHandler.hpp>
 
 namespace {
@@ -106,15 +107,23 @@ int main(int argc, char** argv) {
              ppet::LogLevelName(ppet::Logger::Level()),
              ppet::LogLevelName(ppet::Logger::ConsoleLevel()));
 
+    // --- ppet.ini 启动配置 ---
+    // 命令行选项 > INI 文件 > 默认值。INI 在工作目录下，不存在不报错。
+    ppet::IniConfig ini;
+    ppet::LoadIniConfig("ppet.ini", ini);
+    if (ini.console) PPET_LOG("ppet.ini：console = true");
+
     ppet::App app;
     // 控制台选项（与日志选项一样不消费 argv，QApplication 会保留未知参数）。
     //   --console               即使 stdin 不是终端也启动交互式读取
     //   --command="list;debug status;speak 你好"
     //                            启动时按顺序执行一批指令，便于脚本化验收
-    bool consoleForce = false;
+    //   --config=<path>         覆盖配置文件路径（ppet.ini 的 config_location=local 效果等价于 --config=./ppet-config.json）
+    bool consoleForce = ini.console;  // INI 文件可作为默认值
     std::string consoleScript;
     bool safeModeFlag = false;
     int maxFpsArg = -1;  // -1 = 未指定；0 = 显式不限帧
+    std::string configArg;  // --config=<path>
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i] ? argv[i] : "");
         if (arg == "--console") {
@@ -123,6 +132,8 @@ int main(int argc, char** argv) {
             consoleScript = std::string(arg.substr(std::string_view("--command=").size()));
         } else if (arg == "--safe-mode") {
             safeModeFlag = true;
+        } else if (arg.starts_with("--config=")) {
+            configArg = std::string(arg.substr(std::string_view("--config=").size()));
         } else if (arg.starts_with("--max-fps=")) {
             constexpr std::string_view kFps = "--max-fps=";
             const auto text = arg.substr(kFps.size());
@@ -133,6 +144,12 @@ int main(int argc, char** argv) {
                 maxFpsArg = parsed;
             }
         }
+    }
+    // 配置文件路径优先级：--config=<path> > INI config_location=local > 默认全局路径
+    if (!configArg.empty()) {
+        app.SetConfigPath(configArg);
+    } else if (ini.configLocation == "local") {
+        app.SetConfigPath("ppet-config.json");
     }
     if (safeModeFlag) app.SetSafeMode(true);
     if (maxFpsArg >= 0) app.SetMaxFps(maxFpsArg);
