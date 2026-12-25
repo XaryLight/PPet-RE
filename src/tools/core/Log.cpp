@@ -435,10 +435,15 @@ void Logger::WriteV(LogLevel level, const std::source_location& loc,
     const std::string entry = BuildEntry(level, loc, tag, raw, clock, g_multiLine);
 
     // 控制台：Windows 下 main 已 SetConsoleOutputCP(CP_UTF8)，UTF-8 字节可直接显示中文。
+    // 若注册了 StderrCallback（控制台交互模式会注册），由回调接管输出：
+    // 回调会先清掉正在编辑的输入行、写日志、再重绘输入行，避免打断用户输入。
     if (Underlying(level) >= Underlying(g_consoleLevel)) {
-        std::fputs(entry.c_str(), stderr);
-        std::fflush(stderr);
-        if (g_stderrCallback) g_stderrCallback(entry.c_str());
+        if (g_stderrCallback) {
+            g_stderrCallback(entry.c_str());
+        } else {
+            std::fputs(entry.c_str(), stderr);
+            std::fflush(stderr);
+        }
     }
     // 文件：UTF-8（含 BOM），与控制台内容一致，但不再被当成 GBK 解释。
     if (g_file) {

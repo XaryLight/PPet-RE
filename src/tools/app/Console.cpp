@@ -4,11 +4,13 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <src/tools/core/Log.hpp>
@@ -32,13 +34,6 @@ namespace {
 std::mutex& OutputMutex() {
     static std::mutex m;
     return m;
-}
-
-/// 不带换行的原始输出（prompt 用），同样受 OutputMutex 保护。
-void WriteRaw(const char* text) {
-    std::lock_guard<std::mutex> lock(OutputMutex());
-    std::fputs(text, stdout);
-    std::fflush(stdout);
 }
 
 /// 【2.4.1】从 stdin 读取一个原始字节，不经过任何 C++ iostream 全局对象。
@@ -157,6 +152,30 @@ std::string CompleteLine(const std::string& line) {
     return {};
 }
 
+/// 返回当前输入的所有补全候选（用于 Tab 多项匹配时展示）。
+std::vector<std::string> CompletionCandidates(const std::string& line) {
+    std::vector<std::string> words;
+    {
+        std::istringstream is(line);
+        std::string w;
+        while (is >> w) words.push_back(w);
+    }
+    if (words.empty()) return {};
+    if (words.size() == 1) {
+        return FindCompletions(kVerbs, sizeof(kVerbs) / sizeof(kVerbs[0]), words[0]);
+    }
+    std::string verbLower = words[0];
+    for (char& c : verbLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const char* const* subs = nullptr;
+    std::size_t subCount = 0;
+    if (verbLower == "debug") { subs = kDebugSections; subCount = sizeof(kDebugSections) / sizeof(kDebugSections[0]); }
+    else if (verbLower == "re") { subs = kReSubs; subCount = sizeof(kReSubs) / sizeof(kReSubs[0]); }
+    else if (verbLower == "action") { subs = kActionSubs; subCount = sizeof(kActionSubs) / sizeof(kActionSubs[0]); }
+    else if (verbLower == "plugin") { subs = kPluginSubs; subCount = sizeof(kPluginSubs) / sizeof(kPluginSubs[0]); }
+    if (!subs) return {};
+    return FindCompletions(subs, subCount, words[1]);
+}
+
 /// 当前是否正在交互式读取（供 Logger 查询，避免日志打断输入行）。
 std::atomic<bool> g_console_active{false};
 /// 当前 prompt + 已输入文本的快照（供 Logger 在输出日志后恢复输入行）。
@@ -173,18 +192,31 @@ std::string GetActiveLine() {
     return g_active_line;
 }
 
-/// 清当前行并写文本（受 OutputMutex 保护）。
-void ClearAndWrite(const char* text) {
+/// 重新绘制 prompt + 输入行（调用方不能持有 OutputMutex）。
+/// 注意：OutputMutex 是普通 std::mutex —— 在已持锁时调用本函数会自死锁。
+/// 所以所有会写输出的公共函数（Print / Logger 回调）必须只锁一次，
+/// 在锁内完成「清行 → 写文本 → 重绘输入行」全部动作。
+void RedrawLine() {
+    const std::string line = GetActiveLine();
     std::lock_guard<std::mutex> lock(OutputMutex());
     std::fputs("\r\033[K", stdout);  // 回车 + 清行
-    std::fputs(text, stdout);
+    std::fputs(line.c_str(), stdout);
     std::fflush(stdout);
 }
 
-/// 重新绘制 prompt + 输入行。
-void RedrawLine() {
-    const std::string line = GetActiveLine();
-    if (!line.empty()) ClearAndWrite(line.c_str());
+/// 输出一段文本块（可能已带换行）：交互输入中时先清掉当前输入行，
+/// 输出文本，再把 prompt + 当前输入重绘到下一行 —— 保证输入内容不被打断。
+void WriteBlock(const std::string& text) {
+    std::lock_guard<std::mutex> lock(OutputMutex());
+    const bool active = g_console_active.load();
+    if (active) std::fputs("\r\033[K", stdout);
+    std::fputs(text.c_str(), stdout);
+    if (text.empty() || text.back() != '\n') std::fputc('\n', stdout);
+    if (active) {
+        const std::string line = GetActiveLine();
+        std::fputs(line.c_str(), stdout);
+    }
+    std::fflush(stdout);
 }
 
 }  // namespace
@@ -194,12 +226,7 @@ void RedrawLine() {
 // ---------------------------------------------------------------------------
 
 void Console::Print(const std::string& text) {
-    std::lock_guard<std::mutex> lock(OutputMutex());
-    std::fputs(text.c_str(), stdout);
-    std::fputc('\n', stdout);
-    std::fflush(stdout);
-    // 日志输出后，如果控制台正在等待输入，重新绘制输入行
-    if (g_console_active.load()) RedrawLine();
+    WriteBlock(text);
 }
 
 Console::~Console() { Stop(); }
@@ -216,30 +243,64 @@ bool Console::Start(bool force) {
 
     std::shared_ptr<State> state = state_;
     const std::string prompt = interactive ? prompt_ : std::string();
-    thread_ = std::thread([state, prompt]() {
+    thread_ = std::thread([state, prompt, interactive]() {
         std::string line;
         line.reserve(256);
-        std::string candidateList;  // Tab 补全的候选列表
+
+        // 非交互模式（--console 强制但 stdin 是管道）：保持原来的纯行读取，
+        // 不做本地回显/ANSI 重绘，避免污染管道输出。
+        if (!interactive) {
+            for (;;) {
+                if (state->stop.load()) break;
+                char ch = 0;
+                const int r = ReadStdinByte(&ch);
+                if (r == 0) {
+                    if (!line.empty()) {
+                        std::lock_guard<std::mutex> lock(state->mutex);
+                        if (state->pending.size() < State::kMaxPending) {
+                            state->pending.push_back(line);
+                        } else {
+                            ++state->dropped;
+                        }
+                    }
+                    break;
+                }
+                if (r == -1) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    continue;
+                }
+                if (r < 0) break;
+                if (ch == '\r') continue;
+                if (ch == '\n') {
+                    std::lock_guard<std::mutex> lock(state->mutex);
+                    if (state->pending.size() < State::kMaxPending) {
+                        state->pending.push_back(line);
+                    } else {
+                        ++state->dropped;
+                    }
+                    line.clear();
+                } else {
+                    line.push_back(ch);
+                    if (line.size() > State::kMaxLineBytes) line.clear();
+                }
+            }
+            state->running.store(false);
+            return;
+        }
+
+        // 交互模式：本地回显 + Tab 补全 + 退格；每次写屏都从行首清行重画，
+        // 因此日志 / 命令结果插入时输入的文字不会被打断（见 WriteBlock）。
         for (;;) {
             if (state->stop.load()) break;
-
-            // 如果有待打印的候选列表，在当前行之后输出
-            if (!candidateList.empty()) {
-                std::lock_guard<std::mutex> lock(OutputMutex());
-                std::fputs("\n", stdout);
-                std::fputs(candidateList.c_str(), stdout);
-                std::fputs("\n", stdout);
-                candidateList.clear();
-                RedrawLine();
-            }
-
             g_console_active.store(true);
             SetActiveLine(prompt, line);
+            RedrawLine();  // 画出 prompt + 当前输入
 
             char ch = 0;
             const int r = ReadStdinByte(&ch);
             if (r == 0) {
                 g_console_active.store(false);
+                SetActiveLine("", "");
                 if (!line.empty()) {
                     std::lock_guard<std::mutex> lock(state->mutex);
                     if (state->pending.size() < State::kMaxPending) {
@@ -250,47 +311,50 @@ bool Console::Start(bool force) {
                 }
                 break;
             }
-            if (r == -1) continue;
+            if (r == -1) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                continue;
+            }
             if (r < 0) { g_console_active.store(false); break; }
 
             if (ch == '\r') continue;
 
             if (ch == '\t') {
-                // Tab 补全
                 const std::string completed = CompleteLine(line);
-                if (completed.empty()) {
-                    // 无匹配：响铃
-                } else if (completed == "BEEP") {
-                    // 多项匹配：需要显示候选列表（但不在读线程里直接 Print，而是推迟到下个迭代配合 RedrawLine）
-                    // 这里简化：直接在当前行下方打印候选
-                    std::vector<std::string> words;
-                    {
-                        std::istringstream is(line);
-                        std::string w;
-                        while (is >> w) words.push_back(w);
-                    }
-                    if (words.size() == 1) {
-                        auto matches = FindCompletions(kVerbs, sizeof(kVerbs) / sizeof(kVerbs[0]), words[0]);
+                if (completed == "BEEP") {
+                    // 多项匹配：列出候选到当前行下方，再重绘输入行。
+                    const std::vector<std::string> candidates = CompletionCandidates(line);
+                    if (!candidates.empty()) {
                         std::string list;
-                        for (std::size_t i = 0; i < matches.size(); ++i) {
+                        for (std::size_t i = 0; i < candidates.size(); ++i) {
                             if (i) list += "  ";
-                            list += matches[i];
+                            list += candidates[i];
                         }
-                        candidateList = list;
+                        std::lock_guard<std::mutex> lock(OutputMutex());
+                        std::fputs("\r\033[K", stdout);
+                        std::fputs((prompt + line).c_str(), stdout);
+                        std::fputc('\n', stdout);
+                        std::fputs(list.c_str(), stdout);
+                        std::fputc('\n', stdout);
+                        std::fflush(stdout);
                     }
-                } else {
-                    // 唯一匹配：替换当前行并回显
-                    line = completed;
-                    RedrawLine();
+                } else if (!completed.empty()) {
+                    line = completed;  // 唯一匹配：替换整行
                 }
-                continue;
+                continue;  // 回到循环顶部重绘
             }
 
             if (ch == '\n') {
+                // 提交输入：保留回显并换行。
+                {
+                    std::lock_guard<std::mutex> lock(OutputMutex());
+                    std::fputs("\r\033[K", stdout);
+                    std::fputs((prompt + line).c_str(), stdout);
+                    std::fputc('\n', stdout);
+                    std::fflush(stdout);
+                }
                 g_console_active.store(false);
                 SetActiveLine("", "");
-                // 清掉当前回显行
-                { std::lock_guard<std::mutex> lock(OutputMutex()); std::fputs("\r\033[K\n", stdout); std::fflush(stdout); }
                 if (state->stop.load()) break;
                 {
                     std::lock_guard<std::mutex> lock(state->mutex);
@@ -301,29 +365,35 @@ bool Console::Start(bool force) {
                     }
                 }
                 line.clear();
-            } else if (ch == '\b' || ch == 0x7f) {
-                // 退格
-                if (!line.empty()) {
-                    line.pop_back();
-                    RedrawLine();
-                }
-            } else if (ch >= ' ' || ch == '\t') {
-                // 可打印字符：追加并回显
+                continue;  // 回到循环顶部画新的 prompt
+            }
+
+            if (ch == '\b' || ch == 0x7f) {
+                if (!line.empty()) line.pop_back();
+                continue;
+            }
+            if (ch >= ' ') {
                 line.push_back(ch);
                 if (line.size() > State::kMaxLineBytes) line.clear();
-                RedrawLine();
             }
-            // 其它控制字符忽略
+            // 其它控制字符忽略；循环顶部统一重绘
         }
         state->running.store(false);
     });
 
-    // 注册 Logger stderr 回调：写日志后重绘 prompt + 正在输入的文字，避免日志打断用户输入。
-    ppet::Logger::SetStderrCallback([](const char* /*line*/) {
-        if (g_console_active.load()) RedrawLine();
+    // Logger 在往 stderr 写日志时改走这个回调：若控制台正等待输入，
+    // 先清行 → 写日志 → 重绘输入行，避免日志打断正在输入的文字。
+    // （注意：回调本身负责写输出，不能再次调用 Console::Print，否则递归。）
+    ppet::Logger::SetStderrCallback([](const char* entry) {
+        if (!g_console_active.load()) {
+            std::fputs(entry, stderr);
+            std::fflush(stderr);
+            return;
+        }
+        WriteBlock(std::string(entry));
     });
 
-    if (interactive) WriteRaw(prompt_.c_str());
+    // 控制台就绪提示：WriteBlock 会把它写在输入行之上并重绘 prompt。
     Print("PPet 控制台已就绪，输入 help 查看指令（Tab 补全）。");
     return true;
 }
@@ -379,15 +449,13 @@ void Console::Poll() {
     }
 
     for (const std::string& line : lines) {
-        if (echo_) Print(prompt_ + line);
+        // 交互模式下命令已在读线程本地回显过，不再重复打印 prompt+line；
+        // prompt 也由读线程在循环顶部重绘（Print 会保留它）。
+        if (echo_ && !interactive_) Print(prompt_ + line);
         const console::Command cmd = console::ParseCommand(line);
-        if (cmd.empty) {
-            if (interactive_) WriteRaw(prompt_.c_str());
-            continue;
-        }
+        if (cmd.empty) continue;
         if (!cmd.ok) {
             Print("fail: " + cmd.error);
-            if (interactive_) WriteRaw(prompt_.c_str());
             continue;
         }
         std::string result;
@@ -397,7 +465,6 @@ void Console::Poll() {
             result = std::string("fail: 指令执行异常：") + e.what();
         }
         if (!result.empty()) Print(result);
-        if (interactive_) WriteRaw(prompt_.c_str());
     }
 }
 

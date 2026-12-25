@@ -99,9 +99,10 @@ public:
     static std::string FormatMultiLine(LogLevel level, const std::source_location& loc,
                                        const char* tag, std::string_view message);
 
-    /// 注册回调：Logger 每次向 stderr 写完一行后调用（入参为已写入的整行文本）。
-    /// 典型用途：Console 回调自己重绘 prompt + 当前输入，避免日志打断输入行。
-    /// 传 nullptr 取消注册。
+    /// 注册 stderr 输出回调：注册后 Logger 不再直接写 stderr，而是把整条日志
+    /// 交给回调（由回调负责写输出）。典型用途：Console 回调在输出日志时先清掉
+    /// 正在编辑的输入行、写日志、再重绘输入行，避免日志打断用户输入。
+    /// 传 nullptr 取消注册（恢复默认直接写 stderr）。
     using StderrCallback = void (*)(const char* line);
     static void SetStderrCallback(StderrCallback cb);
 };
