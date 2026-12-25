@@ -80,8 +80,10 @@ IniConfig ParseIniConfig(const std::string& text) {
                 const std::string v = LowerAscii(value);
                 if (v == "local" || v == "working" || v == "workdir" || v == ".") {
                     cfg.configLocation = "local";
+                } else if (v == "global" || v == "appdata" || v == "user") {
+                    cfg.configLocation = "global";
                 }
-                // else 保持 "global"
+                // 无法识别的值保持默认（local）
             }
         }
     }

@@ -60,7 +60,11 @@ App::~App() { Shutdown(); }
 
 bool App::Initialize(std::string& error) {
     // --- 配置 ---
-    runtime_.configPath = ConfigStore::DefaultConfigPath();
+    // main 可能在 Initialize 之前已通过 SetConfigPath() 指定了路径
+    // （--config= / ppet.ini 的 config_location），不能无条件覆盖。
+    if (runtime_.configPath.empty()) {
+        runtime_.configPath = ConfigStore::DefaultConfigPath();
+    }
     // 首次启动（配置文件不存在）时自动弹出设置面板，
     // 否则新用户面对的是一个透明的空窗口，不知道该做什么。
     const bool firstLaunch = !std::filesystem::exists(ToFsPath(runtime_.configPath));

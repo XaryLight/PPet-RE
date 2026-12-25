@@ -19,9 +19,10 @@ struct IniConfig {
     /// 是否自动启动交互式控制台。命令行 --console 优先级更高。
     bool console = false;
 
-    /// 配置文件位置："global" = %APPDATA%/PPet/config.json，"local" = ./ppet-config.json。
+    /// 配置文件位置："local" = ./ppet-config.json（默认，工作目录可写），
+    ///                 "global" = %APPDATA%/PPet/config.json（系统全局目录）。
     /// 命令行 --config=<path> 优先级更高。
-    std::string configLocation = "global";
+    std::string configLocation = "local";
 };
 
 /// 解析 ppet.ini 文本。

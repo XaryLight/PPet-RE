@@ -145,11 +145,15 @@ int main(int argc, char** argv) {
             }
         }
     }
-    // 配置文件路径优先级：--config=<path> > INI config_location=local > 默认全局路径
+    // 配置文件路径优先级：--config=<path> > INI config_location
+    // 默认 local → ./ppet-config.json（工作目录总是可写）；
+    // global → %APPDATA%/PPet/config.json（部分机器 A:\Roaming 无写权限）。
     if (!configArg.empty()) {
         app.SetConfigPath(configArg);
-    } else if (ini.configLocation == "local") {
-        app.SetConfigPath("ppet-config.json");
+    } else if (ini.configLocation == "global") {
+        app.SetConfigPath(ppet::ConfigStore::GlobalConfigPath());
+    } else {
+        app.SetConfigPath(ppet::ConfigStore::DefaultConfigPath());
     }
     if (safeModeFlag) app.SetSafeMode(true);
     if (maxFpsArg >= 0) app.SetMaxFps(maxFpsArg);

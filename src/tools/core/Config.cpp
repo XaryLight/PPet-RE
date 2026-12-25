@@ -61,9 +61,16 @@ bool AtomicReplace(const std::filesystem::path& stagedTmp,
 }  // namespace
 
 std::string ConfigStore::DefaultConfigPath() {
-    // 配置的目标位置就是系统约定目录（用户机器上是 A:\Roaming\PPet\config.json）。
-    // 这里只负责「算出一个合法路径」，能不能写、写不进怎么办，全部交给 Save 处理，
-    // 不再因为某次实测不可写就把配置悄悄挪到别处。
+    // 默认放在当前工作目录（./ppet-config.json）。
+    // 之前默认用 %APPDATA%/PPet，但在重定向用户配置目录（如 A:\Roaming）上
+    // 没有写权限，会反复报「无法创建配置目录」。工作目录总是可写，且便于
+    // 便携使用（ppet.ini 的 config_location=global 可切回系统全局目录）。
+    return "ppet-config.json";
+}
+
+std::string ConfigStore::GlobalConfigPath() {
+    // 系统约定目录（"%APPDATA%/PPet/config.json"）。
+    // 由 ppet.ini 的 config_location=global（或 --config=）显式选择时才使用。
 #if defined(_WIN32)
     const std::string appData = GetEnvVar("APPDATA");
     if (!appData.empty()) {

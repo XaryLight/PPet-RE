@@ -101,8 +101,12 @@ public:
     /// 保存配置。失败时 error 写入原因。
     bool Save(const std::string& path, std::string& error) const;
 
-    /// 取得默认配置文件路径（按平台惯例）。
+    /// 默认配置路径：当前工作目录下的 ./ppet-config.json（可写、便携）。
     static std::string DefaultConfigPath();
+
+    /// 系统全局配置路径（%APPDATA%/PPet/config.json 等）。
+    /// 仅在 ppet.ini 显式设置 config_location=global 时使用。
+    static std::string GlobalConfigPath();
 
     AppConfig& config() { return config_; }
     const AppConfig& config() const { return config_; }
