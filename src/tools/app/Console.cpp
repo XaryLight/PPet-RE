@@ -3,6 +3,8 @@
 #include <src/tools/app/Console.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
