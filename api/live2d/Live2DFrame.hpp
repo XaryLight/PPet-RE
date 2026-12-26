@@ -41,6 +41,19 @@ struct ContentFrame {
     }
 };
 
+/// drawable 的包围盒是否与画布矩形（以原点为中心，halfW x halfH）相交。
+///
+/// 【nengdai_2 回归】有些模型把「屏幕黑边 / 边框」做成远大于画布的四条细条
+/// （实测 x[-50.89,-49.46] 等，画布只有 ±12.5 × ±14.33 单位）。它们虽然
+/// opacity=1、visible=1，却完全在画布之外，只是全屏特效，不应决定桌宠
+/// 窗口的取景框大小。与画布完全不相交的 drawable 一律排除。
+inline bool FrameIntersectsCanvas(float minX, float maxX, float minY, float maxY,
+                                  float canvasHalfWidth, float canvasHalfHeight) {
+    if (!(canvasHalfWidth > 0.0f) || !(canvasHalfHeight > 0.0f)) return true;
+    return maxX >= -canvasHalfWidth && minX <= canvasHalfWidth &&
+           maxY >= -canvasHalfHeight && minY <= canvasHalfHeight;
+}
+
 /// 逐部件累加点云，求真实内容包围盒。O(顶点数)，无堆分配。
 class ContentFrameBuilder {
 public:
@@ -65,11 +78,46 @@ public:
         }
     }
 
+    /// 同 AddDrawable；另外跳过与画布矩形完全不相交的 drawable（画布外的屏幕
+    /// 黑边/特效层，如 nengdai_2 的 ArtMesh91/97/98/99）。
+    void AddDrawableWithinCanvas(const float* positions, int vertexCount, bool include,
+                                 float canvasHalfWidth, float canvasHalfHeight) {
+        if (!include || !positions || vertexCount <= 0) return;
+        if (canvasHalfWidth > 0.0f && canvasHalfHeight > 0.0f) {
+            float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
+            bool any = false;
+            for (int i = 0; i < vertexCount; ++i) {
+                const float x = positions[static_cast<std::size_t>(i) * 2 + 0];
+                const float y = positions[static_cast<std::size_t>(i) * 2 + 1];
+                if (!std::isfinite(x) || !std::isfinite(y)) continue;
+                minX = std::min(minX, x); maxX = std::max(maxX, x);
+                minY = std::min(minY, y); maxY = std::max(maxY, y);
+                any = true;
+            }
+            if (!any) return;
+            if (!FrameIntersectsCanvas(minX, maxX, minY, maxY, canvasHalfWidth,
+                                       canvasHalfHeight)) {
+                return;
+            }
+        }
+        // 非有限值由 AddDrawable 内部再次过滤。
+        AddDrawable(positions, vertexCount, include);
+    }
+
     const ContentFrame& Frame() const { return frame_; }
 
 private:
     ContentFrame frame_;
 };
+
+/// 计入内容帧所需的最低不透明度。
+///
+/// Cubism Core 对「隐藏」的 drawable 并不返回 0：实测 nengdai_2 的
+/// 隐藏特效层（黑幕/边框等）opacity 为 5e-5（Core 的下限钳制值），
+/// 若用 opacity > 0 判断就会被当成可见，把 75x75 的特效方块算进
+/// 包围盒（画布仅 25x28.7），contain fit 把角色缩到 1/4。
+/// 1% 以下视为不可见（Table 的 0.01 仍算可见，保留既有单测契约）。
+inline constexpr float kFrameMinOpacity = 0.01f;
 
 /// 某个 drawable 是否应计入内容包围盒（纯逻辑契约，可单测）。
 ///
@@ -77,9 +125,10 @@ private:
 /// PartOpacity 曲线的模型（如 aierdeliqi_5：144 个部件组、默认隐藏 27 个）
 /// 会把备用姿势 / 全屏特效黑幕一并算进去，包围盒虚大数十倍，contain fit
 /// 于是把角色缩到百分之十几，表现为「1.0x 渲染非常小」。默认姿势应用后
-/// 这些部件的 opacity 变为 0，这里把它们排除；纯几何遮罩（无贴图）同理。
+/// 这些部件的 opacity 变为 0（Core 实际返回 5e-5 级别的小值），这里把它们
+/// 排除；纯几何遮罩（无贴图）同理。
 inline bool FrameIncludeDrawable(bool visible, float opacity, bool hasTexture) {
-    return visible && opacity > 0.0f && hasTexture;
+    return visible && opacity >= kFrameMinOpacity && hasTexture;
 }
 
 /// 由真实内容宽高比推算「不截断」的窗口宽度（固定窗口高度）。

@@ -274,15 +274,25 @@ void Live2DModel::ComputeContentFrame() {
     // 无 GL 上下文时 LoadTextures() 会推迟上传，textures 为空会误判。
     const int textureCount = std::max(
         1, static_cast<int>(impl_->manifest.texturePaths.size()));
+    // 画布矩形（模型单位，以原点为中心）：用于排除完全在画布外的屏幕特效层。
+    // nengdai_2 的黑边 ArtMesh91/97/98/99 位于 ±49..±51 单位处，而画布只有
+    // 25.0 × 28.66 单位（±12.5 × ±14.33）；它们 opacity=1、visible=1，仅凭
+    // 不透明度判断无法排除，会把包围盒撑到 99×88，contain fit 把角色缩到 1/4。
+    const float ppu = impl_->canvas.pixelsPerUnit > 0.0f ? impl_->canvas.pixelsPerUnit : 1.0f;
+    const float canvasHalfW = impl_->canvas.sizeInPixels.x / ppu * 0.5f;
+    const float canvasHalfH = impl_->canvas.sizeInPixels.y / ppu * 0.5f;
     ppet::live2d::ContentFrameBuilder builder;
     for (int i = 0; i < count; ++i) {
         cubism::Drawable d;
         if (!cubism::GetDrawable(impl_->model, i, d)) continue;
         const bool hasTexture = d.textureIndex >= 0 && d.textureIndex < textureCount;
-        // 只统计「可见 + 有贴图」的部件：纯几何遮罩（无贴图）与默认姿势里
-        // 隐藏的备用身体 / 特效层不该撑大取景框（见 FrameIncludeDrawable）。
+        // 只统计「可见 + 有贴图」的部件：纯几何遮罩（无贴图）、默认姿势里隐藏
+        // 的备用身体 / 特效层（Core 给出的隐藏 opacity 为 5e-5 而非 0），以及
+        // 画布外的屏幕黑边都不该撑大取景框（见 FrameIncludeDrawable /
+        // AddDrawableWithinCanvas）。
         const bool include = FrameIncludeDrawable(d.visible, d.opacity, hasTexture);
-        builder.AddDrawable(d.positions, d.vertexCount, include);
+        builder.AddDrawableWithinCanvas(d.positions, d.vertexCount, include, canvasHalfW,
+                                        canvasHalfH);
     }
     impl_->contentFrame = builder.Frame();
 

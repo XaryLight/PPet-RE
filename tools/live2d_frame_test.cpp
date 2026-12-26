@@ -124,6 +124,42 @@ void TestAspectDeviation() {
     Check(Near(AspectDeviation(0.0f, 1.0f), 0.0f), "无效输入返回 0");
 }
 
+/// nengdai_2 回归：画布外的四条黑色边框（opacity=1）不得撑大内容帧。
+void TestFrameCanvasFilter() {
+    std::printf("-- 画布外屏幕黑边排除（nengdai_2 回归）--\n");
+    // 画布 6489x7439 / ppu 259.56 = 25.0 x 28.66 单位 -> 半宽 12.5 半高 14.33。
+    const float halfW = 12.5f, halfH = 14.33f;
+    Check(FrameIntersectsCanvas(-10, 9, -13, 12, halfW, halfH), "画布内角色与画布相交");
+    Check(!FrameIntersectsCanvas(47.15f, 48.58f, -36.36f, 38.51f, halfW, halfH),
+          "右侧黑边 ArtMesh91 完全在画布外 -> 排除");
+    Check(!FrameIntersectsCanvas(-50.89f, -49.46f, -36.48f, 38.39f, halfW, halfH),
+          "左侧黑边 ArtMesh97 完全在画布外 -> 排除");
+    Check(!FrameIntersectsCanvas(-36.43f, 38.44f, -44.12f, -42.69f, halfW, halfH),
+          "底部黑边 ArtMesh98 完全在画布外 -> 排除");
+    Check(!FrameIntersectsCanvas(-31.35f, 43.52f, 42.79f, 44.22f, halfW, halfH),
+          "顶部黑边 ArtMesh99 完全在画布外 -> 排除");
+    Check(FrameIntersectsCanvas(-20, 5, -5, 5, halfW, halfH), "部分越界但与画布相交 -> 保留");
+    Check(FrameIntersectsCanvas(-100, 100, -100, 100, 0, 0), "画布无效时不做过滤");
+
+    // 端到端：角色本体 19.53x25.15 单位（aspect 0.7765） + 四条 ±50 黑边。
+    const float character[] = {-10.15f, -13.29f, 9.38f, -13.29f, 9.38f, 11.86f, -10.15f, 11.86f};
+    const float leftBar[] = {-50.89f, -36.48f, -49.46f, -36.48f, -49.46f, 38.39f, -50.89f, 38.39f};
+    const float rightBar[] = {47.15f, -36.36f, 48.58f, -36.36f, 48.58f, 38.51f, 47.15f, 38.51f};
+    const float histOpaqueAmbig[] = {-38.87f, -36.86f, 36.0f, -36.86f, 36.0f, 37.76f, -38.87f, 37.76f};
+    ContentFrameBuilder b;
+    b.AddDrawableWithinCanvas(character, 4, true, halfW, halfH);
+    b.AddDrawableWithinCanvas(leftBar, 4, true, halfW, halfH);
+    b.AddDrawableWithinCanvas(rightBar, 4, true, halfW, halfH);
+    // 隐藏特效层 opacity=5e-5 -> include=false，不进入包围盒。
+    b.AddDrawableWithinCanvas(histOpaqueAmbig, 4, FrameIncludeDrawable(true, 0.00005f, true),
+                              halfW, halfH);
+    Check(Near(b.Frame().Width(), 19.53f, 0.011f) && Near(b.Frame().Height(), 25.15f, 0.011f),
+          "只由画布内角色决定包围盒（19.53x25.15），黑边与 5e-5 特效层不入帧");
+    Check(Near(b.Frame().Aspect(), 0.776f, 0.01f), "宽高比回归角色本体 0.776（不再是 1.126）");
+    Check(Near(b.Frame().CenterX(), -0.385f, 0.01f) && Near(b.Frame().CenterY(), -0.715f, 0.01f),
+          "内容中心由角色决定（居中 fit）");
+}
+
 /// Q3 回归：默认姿势里隐藏的部件（备用身体 / 全屏特效黑幕）绝不能计入
 /// 内容包围盒，否则包围盒虚大数十倍，contain fit 把角色缩到极小。
 void TestFrameIncludeDrawable() {
@@ -131,6 +167,8 @@ void TestFrameIncludeDrawable() {
     Check(FrameIncludeDrawable(true, 1.0f, true), "可见+不透明+有贴图 -> 计入");
     Check(!FrameIncludeDrawable(true, 0.0f, true),
           "默认姿势隐藏（opacity=0）-> 排除：特效黑幕不撑大取景框");
+    Check(!FrameIncludeDrawable(true, 0.00005f, true),
+          "Core 对隐藏部件返回的 5e-5 占位 opacity -> 排除（nengdai_2 特效黑幕）");
     Check(!FrameIncludeDrawable(true, -0.1f, true), "负 opacity -> 排除");
     Check(!FrameIncludeDrawable(false, 1.0f, true), "不可见 -> 排除");
     Check(!FrameIncludeDrawable(true, 1.0f, false), "纯几何遮罩无贴图 -> 排除");
@@ -163,6 +201,7 @@ int main() {
     TestFitWindowSize();
     TestFitMatrixNoClipping();
     TestAspectDeviation();
+    TestFrameCanvasFilter();
     TestFrameIncludeDrawable();
     std::printf("=== %d 项检查，失败 %d ===\n", checks, failures);
     return failures == 0 ? 0 : 1;
