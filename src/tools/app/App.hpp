@@ -87,6 +87,11 @@ private:
     /// 把失败/警告写日志，并在需要时弹 Qt 提示框。
     void ReportModelProblem(const ModelLoadError& error, bool showDialog);
 
+    /// 导入一批模型（单个导入也走这里，paths.size()==1）。
+    /// @param batch true 时逐项失败不弹窗（改为批量汇总弹窗），且不做逐个命名询问；
+    ///               false 时保持原有的「失败弹窗 + 可选命名询问」行为。
+    void ImportModelPaths(const std::vector<std::string>& paths, bool batch);
+
     /// 模型包解压缓存目录（与配置文件同级的 models 子目录）。
     std::string ModelCacheDirectory() const;
 

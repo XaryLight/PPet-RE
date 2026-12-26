@@ -18,7 +18,10 @@
 #include <QApplication>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QString>
+
+#include <vector>
 
 #include <src/tools/agent/DialoguePack.hpp>
 #include <src/tools/app/ModelLoader.hpp>
@@ -303,44 +306,10 @@ bool App::Initialize(std::string& error) {
         RefreshLanguageIfNeeded();
     };
     ui_.settingsPanel.onImportModel = [this](const std::string& path) {
-        ModelLoadError err;
-        // notifyUser=true：失败/隐患由 LoadModel 统一弹 Qt 提示框。
-        if (!LoadModel(path, err, true)) {
-            PPET_LOG_ERR("%s: %s\n", runtime_.strings.importFailed.c_str(),
-                         err.ToString().c_str());
-            return;
-        }
-
-        auto& cfg = runtime_.configStore.config();
-        // 【添加模型后可以改名】GUI 导入时可选弹窗指定名字，预填默认名
-        // （文件名去后缀）。取消/留空就用默认名，重名自动标注序号。
-        // 脚本模式（--command / --console）不弹窗，避免阻塞无人值守运行。
-        if (cfg.askModelNameOnImport && runtime_.consoleScript.empty() && !runtime_.consoleForce &&
-            QApplication::instance() != nullptr) {
-            const QString defaultName =
-                QString::fromStdString(model_naming::FileStem(path));
-            bool accepted = false;
-            const QString chosen = QInputDialog::getText(
-                nullptr, QString::fromUtf8("模型名称"),
-                QString::fromUtf8("给新模型起个名字（留空则使用默认名）："),
-                QLineEdit::Normal, defaultName, &accepted);
-            if (accepted && !chosen.isEmpty()) {
-                cfg.modelNames = model_naming::ResolveNames(
-                    cfg.modelList, cfg.modelNames, runtime_.strings.modelNamePrefix);
-                for (std::size_t i = 0; i < cfg.modelList.size(); ++i) {
-                    if (cfg.modelList[i] != cfg.modelPath) continue;
-                    std::vector<std::string> others;
-                    for (std::size_t j = 0; j < cfg.modelNames.size(); ++j) {
-                        if (j != i) others.push_back(cfg.modelNames[j]);
-                    }
-                    cfg.modelNames[i] =
-                        model_naming::UniqueName(chosen.toStdString(), others);
-                    break;
-                }
-            }
-        }
-        SaveConfig();
-        RebuildTrayMenu();
+        ImportModelPaths({path}, false);
+    };
+    ui_.settingsPanel.onImportModels = [this](const std::vector<std::string>& paths) {
+        ImportModelPaths(paths, true);
     };
     ui_.settingsPanel.onRemoveModel = [this](int index) {
         auto& cfg = runtime_.configStore.config();
@@ -458,6 +427,75 @@ bool App::Initialize(std::string& error) {
 
     runtime_.running = true;
     return true;
+}
+
+void App::ImportModelPaths(const std::vector<std::string>& paths, bool batch) {
+    auto& cfg = runtime_.configStore.config();
+    // 单个导入且开启「导入时命名询问」、且处于交互模式时才逐个弹命名框。
+    // 批量导入不逐个询问（会连续弹 N 个框），直接采用默认名（Save 时自动去重）。
+    const bool interactiveNaming =
+        !batch && cfg.askModelNameOnImport && runtime_.consoleScript.empty() &&
+        !runtime_.consoleForce && QApplication::instance() != nullptr;
+
+    std::size_t okCount = 0;
+    std::vector<std::string> failures;
+    for (const std::string& path : paths) {
+        ModelLoadError err;
+        // 单个导入由 LoadModel 统一弹失败/隐患框；批量导入不弹，改用末尾汇总。
+        if (!LoadModel(path, err, /*notifyUser=*/ !batch)) {
+            PPET_LOG_ERR("%s: %s\n", runtime_.strings.importFailed.c_str(),
+                         err.ToString().c_str());
+            failures.push_back(path);
+            continue;
+        }
+        ++okCount;
+
+        if (interactiveNaming) {
+            const QString defaultName =
+                QString::fromStdString(model_naming::FileStem(path));
+            bool accepted = false;
+            const QString chosen = QInputDialog::getText(
+                nullptr, QString::fromUtf8("模型名称"),
+                QString::fromUtf8("给新模型起个名字（留空则使用默认名）："),
+                QLineEdit::Normal, defaultName, &accepted);
+            if (accepted && !chosen.isEmpty()) {
+                cfg.modelNames = model_naming::ResolveNames(
+                    cfg.modelList, cfg.modelNames, runtime_.strings.modelNamePrefix);
+                for (std::size_t i = 0; i < cfg.modelList.size(); ++i) {
+                    if (cfg.modelList[i] != cfg.modelPath) continue;
+                    std::vector<std::string> others;
+                    for (std::size_t j = 0; j < cfg.modelNames.size(); ++j) {
+                        if (j != i) others.push_back(cfg.modelNames[j]);
+                    }
+                    cfg.modelNames[i] =
+                        model_naming::UniqueName(chosen.toStdString(), others);
+                    break;
+                }
+            }
+        }
+    }
+
+    SaveConfig();
+    RebuildTrayMenu();
+
+    if (!batch) return;
+
+    // 批量导入：只在日志里逐条记录失败，再用一个汇总弹窗告知结果。
+    const std::size_t failCount = failures.size();
+    PPET_LOG_TAG("MODEL", "批量导入完成：成功 %zu / 失败 %zu", okCount, failCount);
+    for (const std::string& f : failures) {
+        PPET_LOG_TAG_WARN("MODEL", "批量导入失败：%s", f.c_str());
+    }
+    if (QApplication::instance() != nullptr) {
+        QString body = QString::fromStdString(runtime_.strings.batchImportResult)
+                           .arg(static_cast<int>(okCount))
+                           .arg(static_cast<int>(failCount));
+        auto* box = new QMessageBox(QMessageBox::Information,
+                                    QString::fromStdString(runtime_.strings.batchImportModel),
+                                    body, QMessageBox::Ok);
+        box->setAttribute(Qt::WA_DeleteOnClose, true);
+        box->show();
+    }
 }
 
 void App::EmitPlugin(const plugin::PluginEvent& event) {

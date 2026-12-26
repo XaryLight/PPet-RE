@@ -26,7 +26,11 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 
+#include <src/tools/app/ModelLoader.hpp>
 #include <src/tools/core/Log.hpp>
+
+#include <filesystem>
+#include <vector>
 
 namespace ppet {
 
@@ -53,6 +57,8 @@ struct SettingsPanel::Impl {
     // 模型
     QListWidget* modelList = nullptr;
     QPushButton* importBtn = nullptr;
+    QPushButton* batchImportBtn = nullptr;
+    QLabel* batchImportHint = nullptr;
     QPushButton* removeBtn = nullptr;
     QLabel* onlineUrlLabel = nullptr;
     QLineEdit* urlEdit = nullptr;
@@ -154,6 +160,15 @@ void SettingsPanel::BuildUi() {
         btnRow->addWidget(removeBtn);
         btnRow->addStretch(1);
         layout->addLayout(btnRow);
+
+        auto* batchImportBtn = new QPushButton("批量导入（Live2D）", page);
+        impl_->batchImportBtn = batchImportBtn;
+        layout->addWidget(batchImportBtn);
+        auto* batchImportHint = new QLabel(
+            "选择文件夹：扫描它及所有子文件夹，导入其中的 .model3.json 模型", page);
+        batchImportHint->setWordWrap(true);
+        impl_->batchImportHint = batchImportHint;
+        layout->addWidget(batchImportHint);
 
         auto* onlineUrlLabel = new QLabel("在线模型地址（URL）", page);
         impl_->onlineUrlLabel = onlineUrlLabel;
@@ -323,6 +338,13 @@ void SettingsPanel::BuildUi() {
                          OpenImportDialog();
                      });
 
+    // 批量导入（Live2D）：选文件夹扫描其中的 .model3.json。
+    QObject::connect(impl_->batchImportBtn, &QPushButton::clicked,
+                     [this, weakAlive]() {
+                         if (weakAlive.expired()) return;
+                         OpenBatchImportDialog();
+                     });
+
     // 移除模型。
     QObject::connect(impl_->removeBtn, &QPushButton::clicked, [this, w, weakAlive]() {
         if (weakAlive.expired()) return;
@@ -455,6 +477,8 @@ void SettingsPanel::Refresh() {
     impl_->tabs->setTabText(kTabAbout, ToQString(s.about));
 
     impl_->importBtn->setText(ToQString(s.importModel));
+    impl_->batchImportBtn->setText(ToQString(s.batchImportModel));
+    impl_->batchImportHint->setText(ToQString(s.batchImportHint));
     impl_->removeBtn->setText(ToQString(s.removeModel));
     impl_->onlineUrlLabel->setText(ToQString(s.onlineModelUrl));
     impl_->importUrlBtn->setText(ToQString(s.importOnlineModel));
@@ -516,6 +540,34 @@ void SettingsPanel::OpenImportDialog() {
         if (onImportModel) onImportModel(path.toStdString());
         Refresh();  // 模型列表可能因导入而新增
     }
+}
+
+void SettingsPanel::OpenBatchImportDialog() {
+    if (!impl_->dialog) return;
+    const Strings empty;
+    const Strings& s = strings ? *strings : empty;
+
+    const QString folder = QFileDialog::getExistingDirectory(
+        impl_->dialog, ToQString(s.batchImportModel), QString());
+    if (folder.isEmpty()) return;
+
+    std::string scanError;
+    const std::vector<std::string> models =
+        ppet::model_loader::DiscoverLive2DModels(folder.toStdString(), scanError);
+    if (!scanError.empty()) {
+        PPET_LOG_TAG_ERR("MODEL", "批量导入扫描失败：%s", scanError.c_str());
+    }
+    if (models.empty()) {
+        auto* box = new QMessageBox(QMessageBox::Information,
+                                    ToQString(s.batchImportModel),
+                                    ToQString(s.batchImportNone), QMessageBox::Ok,
+                                    impl_->dialog);
+        box->setAttribute(Qt::WA_DeleteOnClose, true);
+        box->show();
+        return;
+    }
+    if (onImportModels) onImportModels(models);
+    Refresh();  // 模型列表可能因批量导入而新增
 }
 
 void SettingsPanel::PumpEvents() {

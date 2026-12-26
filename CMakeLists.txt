@@ -980,6 +980,8 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/settings_panel_smoke.cpp)
         src/ui/SettingsPanel.cpp
         src/tools/core/I18n.cpp
         src/tools/core/Log.cpp
+        # SettingsPanel 批量导入会调用 model_loader::DiscoverLive2DModels。
+        src/tools/app/ModelLoader.cpp
     )
     target_include_directories(ppet_settings_panel_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(ppet_settings_panel_smoke PRIVATE Qt6::Widgets)
@@ -1016,6 +1018,8 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tools/settings_panel_screenshot.cpp)
         src/ui/SettingsPanel.cpp
         src/tools/core/I18n.cpp
         src/tools/core/Log.cpp
+        # SettingsPanel 批量导入会调用 model_loader::DiscoverLive2DModels。
+        src/tools/app/ModelLoader.cpp
     )
     target_include_directories(ppet_settings_panel_screenshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(ppet_settings_panel_screenshot PRIVATE Qt6::Widgets)

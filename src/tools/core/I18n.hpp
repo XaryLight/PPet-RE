@@ -32,6 +32,10 @@ struct Strings {
     std::string importOnlineModel;
     std::string onlineModelUrl;
     std::string onlineModelHint;
+    std::string batchImportModel;   ///< 「批量导入（Live2D）」按钮 / 托盘项
+    std::string batchImportHint;    ///< 批量导入说明文案
+    std::string batchImportNone;    ///< 未在所选文件夹下找到 .model3.json 的提示
+    std::string batchImportResult;  ///< 批量导入结果（含 %1 成功 / %2 失败占位符）
     std::string removeModel;
     std::string clearSettings;
     std::string renderSize;

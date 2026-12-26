@@ -5,7 +5,10 @@
 // 加载警告（缺贴图/无骨架/Live2D 免检）、配置写回去重、非法 UTF-8 路径不抛。
 #include <src/tools/app/ModelLoader.hpp>
 
+#include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -127,6 +130,55 @@ void TestAppendToModelList() {
     Check(!threw, "非法 UTF-8 路径写配置不抛异常");
 }
 
+void TestDiscoverLive2DModels() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path root = fs::path("./ppet_batch_scan_tmp");
+    fs::remove_all(root, ec);
+    ec.clear();
+    fs::create_directories(root / "m_a", ec);
+    fs::create_directories(root / "m_b" / "nested", ec);
+    fs::create_directories(root / "empty", ec);
+    // 写入占位文件（内容无关，仅文件名决定发现结果）。
+    auto touch = [](const fs::path& p) {
+        std::ofstream(p, std::ios::binary) << "x";
+    };
+    touch(root / "top.model3.json");
+    touch(root / "m_a" / "a.model3.json");
+    touch(root / "m_a" / "ignored.png");
+    touch(root / "m_b" / "b.MODEL3.JSON");  // 大小写不敏感
+    touch(root / "m_b" / "nested" / "deep.model3.json");  // 二级子目录：不扫描
+    touch(root / "noext_model3_json");  // 不是 .model3.json 后缀
+
+    std::string error;
+    const std::vector<std::string> found =
+        m::DiscoverLive2DModels(root.string(), error);
+    Check(error.empty(), "有效目录不产生错误");
+    Check(found.size() == 3, "仅发现根目录 + 一级子目录中的 .model3.json（3 个）");
+
+    bool hasTop = false, hasA = false, hasB = false, hasDeep = false;
+    for (const std::string& p : found) {
+        const std::string leaf = fs::path(p).filename().string();
+        if (leaf == "top.model3.json") hasTop = true;
+        if (leaf == "a.model3.json") hasA = true;
+        if (leaf == "b.MODEL3.JSON") hasB = true;
+        if (leaf == "deep.model3.json") hasDeep = true;
+    }
+    Check(hasTop, "扫描根目录自身");
+    Check(hasA && hasB, "扫描每个直接子文件夹");
+    Check(!hasDeep, "不递归二级子目录");
+    // 排序：结果按路径升序（稳定可复现）。
+    Check(std::is_sorted(found.begin(), found.end()), "结果按路径排序");
+
+    // 不存在的目录：返回空并带错误。
+    std::string err2;
+    const std::vector<std::string> none =
+        m::DiscoverLive2DModels("./ppet_batch_scan_nonexistent", err2);
+    Check(none.empty() && !err2.empty(), "不存在目录返回空并报错");
+
+    fs::remove_all(root, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -136,6 +188,7 @@ int main() {
     TestParseFailure();
     TestBuildWarning();
     TestAppendToModelList();
+    TestDiscoverLive2DModels();
     std::printf("=== 共 %d 项断言，失败 %d 项 ===\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -24,6 +24,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <src/tools/core/Config.hpp>
 #include <src/tools/core/I18n.hpp>
@@ -92,6 +93,10 @@ public:
     /// 弹出「导入模型」文件对话框（托盘菜单与面板内按钮共用）。
     void OpenImportDialog();
 
+    /// 弹出「批量导入（Live2D）」文件夹选择框，扫描其中的 .model3.json 并通过
+    /// onImportModels 交给上层逐个导入（托盘菜单与面板内按钮共用）。
+    void OpenBatchImportDialog();
+
     // -------------------------------------------------------------------------
     // 数据绑定（由 App 层填充）
     // -------------------------------------------------------------------------
@@ -99,6 +104,7 @@ public:
     Strings* strings = nullptr;
     std::function<void()> onConfigChanged;
     std::function<void(const std::string&)> onImportModel;
+    std::function<void(const std::vector<std::string>&)> onImportModels;  ///< 批量导入（Live2D）
     std::function<void(int)> onRemoveModel;
     std::function<void(int)> onSelectModel;
     std::function<void()> onClearSettings;

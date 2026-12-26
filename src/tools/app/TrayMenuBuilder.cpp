@@ -35,6 +35,7 @@ std::vector<TrayMenuItem> Build(const Input& in) {
     items.push_back({Item::Type::Action, s.prevModel, kIdPrevModel, false, true, {}, "Ctrl+P"});
     items.push_back({Item::Type::Action, s.nextModel, kIdNextModel, false, true, {}, "Ctrl+N"});
     items.push_back({Item::Type::Action, s.importModel, kIdImportModel, false, true, {}, "Ctrl+O"});
+    items.push_back({Item::Type::Action, s.batchImportModel, kIdImportModelBatch, false, true, {}, ""});
 
     // 表情子菜单。
     {

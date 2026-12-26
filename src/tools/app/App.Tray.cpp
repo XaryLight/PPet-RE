@@ -108,6 +108,9 @@ void App::OnTrayItem(const std::string& id, bool checked) {
         // 用 Qt 原生文件对话框选模型文件（.pmx / .vrm / .json / .zip）。
         // 压缩包会先解压到缓存目录，再自动定位其中的模型文件。
         ui_.settingsPanel.OpenImportDialog();
+    } else if (id == kIdImportModelBatch) {
+        // 批量导入（仅 Live2D）：选一个文件夹，扫描其中的 .model3.json。
+        ui_.settingsPanel.OpenBatchImportDialog();
     } else if (id.rfind(kExprPrefix, 0) == 0) {
         // 表情预设：id 形如 "expr:<presetId>"。
         if (runtime_.model) {

@@ -37,6 +37,7 @@ ppet::Strings MakeStrings() {
     s.prevModel = "上一个模型";
     s.nextModel = "下一个模型";
     s.importModel = "导入模型";
+    s.batchImportModel = "批量导入（Live2D）";
     s.expressionMenu = "表情";
     s.noExpressions = "无表情";
     s.randomExpression = "随机表情";
@@ -74,15 +75,16 @@ const TrayMenuItem* FindById(const std::vector<TrayMenuItem>& items, const std::
 void TestSnapshotLayout() {
     auto in = MakeInput();
     auto items = b::Build(in);
-    // 快照基准：拆分前 RebuildTrayMenu 逐项构建的顶层项共 27 条（含 6 条分隔符）。
-    Check(items.size() == 27, "快照：顶层菜单应为 27 项");
+    // 快照基准：拆分前 RebuildTrayMenu 逐项构建的顶层项共 27 条（含 6 条分隔符），
+    // 新增「批量导入」后为 28 条。
+    Check(items.size() == 28, "快照：顶层菜单应为 28 项");
     // id 序列（分隔符 id 为空）逐项锁定
     const std::vector<std::string> expected = {
         b::kIdAlwaysOnTop, b::kIdShowTool, b::kIdIgnoreMouse, b::kIdSettings,
         b::kIdResetPosition, b::kIdMoveWindow, "", b::kIdPrevModel, b::kIdNextModel,
-        b::kIdImportModel, b::kIdExpressions, b::kIdRandomExpr, b::kIdRandomExprNow,
-        b::kIdSayPhrase, b::kIdBubble, "", b::kIdLanguage, "", b::kIdReload,
-        b::kIdDebugPanel, "", b::kIdOpenAtLogin, "", b::kIdFeedback,
+        b::kIdImportModel, b::kIdImportModelBatch, b::kIdExpressions, b::kIdRandomExpr,
+        b::kIdRandomExprNow, b::kIdSayPhrase, b::kIdBubble, "", b::kIdLanguage, "",
+        b::kIdReload, b::kIdDebugPanel, "", b::kIdOpenAtLogin, "", b::kIdFeedback,
         b::kIdAbout, "", b::kIdQuit,
     };
     Check(expected.size() == items.size(), "快照：expected 数组应与实际项数一致");

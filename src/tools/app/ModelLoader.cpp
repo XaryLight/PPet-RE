@@ -3,6 +3,10 @@
 #include <src/tools/app/ModelLoader.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <system_error>
+
+#include <src/tools/core/ModelNaming.hpp>
 
 namespace ppet::model_loader {
 
@@ -80,6 +84,61 @@ bool AppendToModelList(AppConfig& cfg, const std::string& cleanPath) {
     cfg.modelList.push_back(cleanPath);
     cfg.modelNames.resize(cfg.modelList.size());  // Save() 时由 ModelNaming 补默认名并去重
     return true;
+}
+
+std::vector<std::string> DiscoverLive2DModels(const std::string& folder,
+                                              std::string& error) {
+    namespace fs = std::filesystem;
+    error.clear();
+    std::vector<std::string> out;
+
+    std::error_code ec;
+    const fs::path root = fs::path(folder);
+    if (folder.empty()) {
+        error = "未选择文件夹";
+        return out;
+    }
+    if (!fs::exists(root, ec) || ec) {
+        error = "文件夹不存在：" + folder;
+        return out;
+    }
+    if (!fs::is_directory(root, ec) || ec) {
+        error = "不是文件夹：" + folder;
+        return out;
+    }
+
+    // 收集一个目录里所有 *.model3.json 文件。
+    auto collectDir = [&](const fs::path& dir) {
+        std::error_code e;
+        fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, e);
+        if (e) return;  // 权限不足等：跳过该目录，不让整体失败。
+        for (const fs::directory_entry& entry : it) {
+            std::error_code fe;
+            if (!entry.is_regular_file(fe) || fe) continue;
+            const std::string name = entry.path().filename().string();
+            if (model_naming::EndsWithAsciiCase(name, ".model3.json")) {
+                out.push_back(entry.path().string());
+            }
+        }
+    };
+
+    // 1) 选中的文件夹自身。
+    collectDir(root);
+    // 2) 每个直接子文件夹（下一级）。
+    {
+        std::error_code e;
+        fs::directory_iterator it(root, fs::directory_options::skip_permission_denied, e);
+        for (const fs::directory_entry& entry : it) {
+            std::error_code de;
+            if (entry.is_directory(de) && !de) {
+                collectDir(entry.path());
+            }
+        }
+    }
+
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
 }
 
 }  // namespace ppet::model_loader

@@ -38,4 +38,19 @@ ModelLoadError BuildWarning(const std::vector<std::string>& missing, int boneCou
 /// 返回是否发生了写回（路径已存在则不改）。
 bool AppendToModelList(AppConfig& cfg, const std::string& cleanPath);
 
+/// 扫描一个目录下的 Live2D 模型清单（仅 .model3.json）。
+///
+/// 扫描范围：
+///   - 选中的文件夹自身；
+///   - 选中文件夹下的每一个**直接子文件夹**（下一级）。
+/// 只收集文件名以 ".model3.json" 结尾（不区分大小写）的文件，结果按路径排序。
+/// 这正是「批量导入」的发现逻辑：用户选一个模型库根目录，程序把里面每个
+/// 模型子目录里的 {name}.model3.json 都找出来。
+///
+/// @param folder 要扫描的目录（Qt 文件对话框给出的 UTF-8 路径）
+/// @param error  失败时写入中文原因（目录不存在 / 不是目录 / 无法枚举）
+/// @return 发现的 .model3.json 绝对/相对路径列表（按字符串升序，稳定可复现）
+std::vector<std::string> DiscoverLive2DModels(const std::string& folder,
+                                              std::string& error);
+
 }  // namespace ppet::model_loader

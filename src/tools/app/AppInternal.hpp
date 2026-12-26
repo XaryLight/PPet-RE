@@ -24,6 +24,7 @@ inline constexpr const char* kIdSettings = "settings";
 inline constexpr const char* kIdPrevModel = "prevModel";
 inline constexpr const char* kIdNextModel = "nextModel";
 inline constexpr const char* kIdImportModel = "importModel";
+inline constexpr const char* kIdImportModelBatch = "importModelBatch";
 inline constexpr const char* kIdLanguage = "language";
 inline constexpr const char* kIdLangZh = "lang.zh";
 inline constexpr const char* kIdLangEn = "lang.en";
