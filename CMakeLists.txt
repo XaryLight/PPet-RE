@@ -1298,6 +1298,9 @@ add_test(NAME runtime_stats_export_unit
 add_executable(ppet_console_queue_test
     tools/console_queue_test.cpp
     src/tools/app/Console.cpp
+    # Console.cpp 启动控制台时会注册 Logger::SetStderrCallback（定义在 Log.cpp），
+    # 该测试独立编译 Console.cpp，必须同时链接 Log.cpp，否则链接失败。
+    src/tools/core/Log.cpp
 )
 add_test(NAME console_queue_unit
          COMMAND ppet_console_queue_test

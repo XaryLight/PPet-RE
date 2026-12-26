@@ -269,11 +269,13 @@ void App::SaveConfig() {
         PPET_LOG_ERR("%s\n", err.c_str());
         // 回退：目标位置不可写（如 %APPDATA% 指向只读的 A:\Roaming）时，
         // 改为保存到工作目录下的 ./ppet-config.json，保证设置不丢失。
-        if (runtime_.configPath != "ppet-config.json") {
+        const bool alreadyLocal = runtime_.configPath == "ppet-config.json" ||
+                                  runtime_.configPath == "./ppet-config.json";
+        if (!alreadyLocal) {
             std::string fallbackErr;
-            if (runtime_.configStore.Save("ppet-config.json", fallbackErr)) {
-                runtime_.configPath = "ppet-config.json";
-                PPET_LOG_TAG_WARN("CFG", "配置已改存到工作目录：ppet-config.json");
+            if (runtime_.configStore.Save("./ppet-config.json", fallbackErr)) {
+                runtime_.configPath = "./ppet-config.json";
+                PPET_LOG_TAG_WARN("CFG", "配置已改存到工作目录：./ppet-config.json");
             } else {
                 PPET_LOG_ERR("%s\n", fallbackErr.c_str());
             }

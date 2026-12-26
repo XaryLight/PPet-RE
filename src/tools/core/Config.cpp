@@ -65,7 +65,9 @@ std::string ConfigStore::DefaultConfigPath() {
     // 之前默认用 %APPDATA%/PPet，但在重定向用户配置目录（如 A:\Roaming）上
     // 没有写权限，会反复报「无法创建配置目录」。工作目录总是可写，且便于
     // 便携使用（ppet.ini 的 config_location=global 可切回系统全局目录）。
-    return "ppet-config.json";
+    // 显式带 "./" 前缀：fs::path::parent_path() 为 "."（表示当前目录），
+    // 测试里「父目录可创建」的不变量也能成立。
+    return "./ppet-config.json";
 }
 
 std::string ConfigStore::GlobalConfigPath() {
@@ -101,7 +103,7 @@ std::string ConfigStore::GlobalConfigPath() {
     if (!exeDir.empty()) {
         return FromFsPath(ToFsPath(exeDir) / "PPet" / "config.json");
     }
-    return "ppet-config.json";
+    return "./ppet-config.json";
 }
 
 bool ConfigStore::Load(const std::string& path, std::string& error) {
