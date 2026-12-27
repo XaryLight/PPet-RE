@@ -363,4 +363,35 @@ void UpdateDesktopImpl(GlobalCursorTracker& tracker) {
 
 void GlobalCursorTracker::RefreshDesktop() { UpdateDesktopImpl(*this); }
 
+bool GlobalCursorTracker::QueryPrimaryDisplay(int& width, int& height) {
+    width = 0;
+    height = 0;
+#if defined(_WIN32)
+    width = GetSystemMetrics(SM_CXSCREEN);
+    height = GetSystemMetrics(SM_CYSCREEN);
+    return width > 0 && height > 0;
+#elif defined(__APPLE__)
+    @autoreleasepool {
+        NSScreen* screen = [NSScreen mainScreen];
+        if (!screen) return false;
+        const NSRect frame = [screen frame];
+        width = static_cast<int>(frame.size.width);
+        height = static_cast<int>(frame.size.height);
+        return width > 0 && height > 0;
+    }
+#else
+    // X11：主显示器 = 默认屏幕（Screen 0），即 root 所在的默认输出。
+    if (Display* dpy = XOpenDisplay(nullptr)) {
+        const Screen* s = ScreenOfDisplay(dpy, 0);
+        if (s) {
+            width = s->width;
+            height = s->height;
+        }
+        XCloseDisplay(dpy);
+        return width > 0 && height > 0;
+    }
+    return false;
+#endif
+}
+
 }  // namespace ppet

@@ -57,4 +57,45 @@ inline float EffectiveScaleRatio(int beforeW, int beforeH, int afterW, int after
                     static_cast<float>(afterH) / static_cast<float>(beforeH));
 }
 
+/// 1.0x 渲染倍率对应的窗口面积占屏幕（主显示器）总像素的比例。
+/// 需求：Pm = Xmax * Ymax * 5%，1.0x 的桌宠窗口面积就等于这个 Pm。
+inline constexpr float kRenderBaseFraction = 0.05f;
+
+/// 由「目标窗口面积 + 内容宽高比」反推窗口尺寸（新渲染倍率语义）。
+///
+/// 需求：renderScale 对应渲染窗口的**总像素面积**，而不是窗口线性尺寸。
+///   Pm = screenW * screenH * baseFraction      （1.0x 基准面积）
+///   A  = Pm * scale                            （倍率 scale 的目标窗口面积）
+///   W  = sqrt(A * aspect)，H = sqrt(A / aspect)  （按内容宽高比分配宽高）
+/// 这样倍率每增大一倍，窗口面积就翻倍（线性尺寸只乘 sqrt(2)），且宽高比
+/// 始终与模型内容帧一致，不截断。
+///
+/// 之后整体收缩到桌面可用范围（保持宽高比），最后各自 clamp 到 [min, max]
+/// 兜底（极小倍率下保证窗口至少可见）。
+///
+/// @param screenW/screenH 主显示器像素尺寸（Xmax / Ymax）
+/// @param aspect          内容宽高比 width/height（来自 PreferredFrameAspect）
+/// @param scale           渲染倍率，范围 (0.01, 10.00]
+/// @param baseFraction    1.0x 基准面积占屏幕总像素的比例（默认 0.05）
+inline WindowSize WindowSizeForArea(float screenW, float screenH, float aspect,
+                                    float scale, float baseFraction, int minW, int minH,
+                                    int maxW, int maxH) {
+    if (!(screenW > 0.0f) || !(screenH > 0.0f) || !(scale > 0.0f) ||
+        !(aspect > 0.05f) || !(aspect < 20.0f) || maxW < minW || maxH < minH ||
+        baseFraction <= 0.0f) {
+        return {};
+    }
+    const double area =
+        static_cast<double>(screenW) * static_cast<double>(screenH) * baseFraction * scale;
+    double w = std::sqrt(area * aspect);
+    double h = std::sqrt(area / aspect);
+    const double shrink =
+        std::min(1.0, std::min(static_cast<double>(maxW) / std::max(w, 1.0),
+                               static_cast<double>(maxH) / std::max(h, 1.0)));
+    w *= shrink;
+    h *= shrink;
+    return {std::clamp(static_cast<int>(w + 0.5), minW, maxW),
+            std::clamp(static_cast<int>(h + 0.5), minH, maxH)};
+}
+
 }  // namespace ppet

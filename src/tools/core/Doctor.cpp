@@ -140,7 +140,7 @@ DoctorReport RunDoctor(const std::string& configPathArg,
                 return raw[key].get<double>();
             };
             warnIfOutOfRange("renderScale",
-                             num("renderScale", 1.0) < 0.25 || num("renderScale", 1.0) > 4.0);
+                             num("renderScale", 1.0) < 0.01 || num("renderScale", 1.0) > 10.0);
             warnIfOutOfRange("trackingRadius",
                              num("trackingRadius", 400.0) < 50.0 ||
                                  num("trackingRadius", 400.0) > 5000.0);

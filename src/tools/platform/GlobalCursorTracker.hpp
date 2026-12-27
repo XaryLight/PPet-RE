@@ -87,6 +87,13 @@ public:
     /// 刷新虚拟桌面范围（显示器插拔、分辨率变化后需调用）。
     void RefreshDesktop();
 
+    /// 查询主显示器尺寸（像素）。
+    ///
+    /// 这是「渲染倍率按面积计算」的基准：1.0x 的窗口面积 = 主显示器总像素 × 5%。
+    /// 多显示器时只取主显示器（桌宠通常挂在主屏上），而不是虚拟桌面并集。
+    /// 查询失败（无显示服务等）返回 false，调用方回退到虚拟桌面尺寸。
+    static bool QueryPrimaryDisplay(int& width, int& height);
+
     /// 内部使用：写入桌面范围。
     void SetDesktop(const VirtualDesktop& d) { desktop_ = d; }
 

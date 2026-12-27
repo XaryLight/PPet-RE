@@ -160,8 +160,8 @@ bool App::Initialize(std::string& error) {
 
     if (!runtime_.window.Create(opts, error)) return false;
 
-    // 【Q2】配置里的 windowWidth/Height 是「当前渲染倍率下」的窗口尺寸，
-    // 启动时把它记为基准，避免首次 ApplyConfig() 又按倍率放大一次。
+    // 窗口尺寸按面积公式（WindowSizeForArea）绝对计算；把当前倍率记为基准，
+    // 避免首次 ApplyConfig() 因倍率无变化却重复触发重算。
     render_.appliedRenderScale = runtime_.configStore.config().renderScale;
 
     // --- 输入回调 ---
@@ -492,6 +492,32 @@ void App::EmitPluginEvent(plugin::PluginEventKind kind, std::string source,
 // 配置应用与语言
 // ---------------------------------------------------------------------------
 
+WindowSize App::ComputeWindowSizeForScale(float scale) {
+    // 1) 主显示器尺寸（「显示屏有多大」）。查询失败回退到虚拟桌面矩形。
+    int screenW = 0, screenH = 0;
+    if (!GlobalCursorTracker::QueryPrimaryDisplay(screenW, screenH) ||
+        screenW <= 0 || screenH <= 0) {
+        const IntRect desk = DesktopRect();
+        screenW = desk.width;
+        screenH = desk.height;
+    }
+
+    // 2) 内容宽高比：优先模型内容帧，否则沿用当前窗口宽高比。
+    float aspect = 0.0f;
+    if (runtime_.model) aspect = runtime_.model->PreferredFrameAspect();
+    if (!(aspect > 0.05f && aspect < 20.0f)) {
+        const Vec2 size = runtime_.window.Size();
+        if (size.y > 0.0f) aspect = size.x / size.y;
+    }
+
+    // 3) 桌面可用范围（窗口尺寸上限），并保底最小尺寸。
+    const IntRect desk = DesktopRect();
+    const int maxW = std::max(160, desk.width - 24);
+    const int maxH = std::max(200, desk.height - 24);
+    return WindowSizeForArea(static_cast<float>(screenW), static_cast<float>(screenH),
+                             aspect, scale, kRenderBaseFraction, 160, 200, maxW, maxH);
+}
+
 void App::ApplyConfig() {
     auto& cfg = runtime_.configStore.config();
     runtime_.window.SetAlwaysOnTop(cfg.alwaysOnTop);
@@ -517,51 +543,31 @@ void App::ApplyConfig() {
     // 钳制统一走 TrackingPolicy::ClampTrackingAngle（[0,90]），模型内部是第二道防线。
     if (runtime_.model) runtime_.model->SetMaxTrackingAngle(ClampTrackingAngle(cfg.maxTrackingAngle));
 
-    // 【Q2】渲染倍率 = 整个渲染窗口的缩放倍率。
-    //
-    // 旧实现把 renderScale 直接乘进模型 contain fit：
-    //     k = min(vw/W, vh/H) * margin * renderScale
-    // 于是「模型占窗口比例」恒为 margin * renderScale，与窗口尺寸无关 ——
-    // 倍率只要 > 1.05 模型就必然超出窗口客户区被截断，且 `window : 437x600`
-    // 固定不变。现在改为按倍率等比调整**窗口**，模型取景恒按 1.0 倍，
-    // 任何倍率下都完整不截断，`window` 状态随之变化。
+    // 【渲染倍率 = 窗口面积】1.0x 的窗口面积 = 主显示器总像素 × 5%，
+    // 倍率 scale 时面积等比缩放（线性尺寸乘 sqrt(scale)），宽高比取模型内容帧。
+    // 每次按绝对公式重算窗口尺寸，不依赖上一次尺寸，因此无漂移问题。
     const float targetScale = cfg.renderScale;
     if (std::fabs(targetScale - render_.appliedRenderScale) > 0.001f) {
         const float previousScale = render_.appliedRenderScale;
-        const float ratio = targetScale / std::max(previousScale, 0.01f);
         const Vec2 before = runtime_.window.Size();
-        const IntRect desk = DesktopRect();
-        const int maxW = std::max(160, desk.width - 24);
-        const int maxH = std::max(200, desk.height - 24);
-        const WindowSize target = ScaleWindowSize(
-            static_cast<int>(before.x), static_cast<int>(before.y), ratio,
-            160, 200, maxW, maxH);
-        if (target.width != static_cast<int>(before.x) ||
-            target.height != static_cast<int>(before.y)) {
+        const WindowSize target = ComputeWindowSizeForScale(targetScale);
+        if (target.width > 0 && target.height > 0 &&
+            (target.width != static_cast<int>(before.x) ||
+             target.height != static_cast<int>(before.y))) {
             runtime_.window.SetSize(target.width, target.height);
             ClampWindowToDesktop();
             const Vec2 after = runtime_.window.Size();
-            // 被桌面尺寸限制时实际倍率小于目标值：按真实尺寸变化更新基准，
-            // 避免用户反复拖动滑块时窗口尺寸逐步漂移。
-            render_.appliedRenderScale = previousScale *
-                EffectiveScaleRatio(static_cast<int>(before.x),
-                                    static_cast<int>(before.y),
-                                    static_cast<int>(after.x),
-                                    static_cast<int>(after.y));
-            // onConfigChanged 先 SaveConfig() 再 ApplyConfig()：这里同步写回
-            // 内存中的配置，保证下次启动沿用调整后的窗口尺寸。
+            // 把实际生效的窗口尺寸写回内存配置，下次启动沿用。
             cfg.windowWidth = static_cast<int>(after.x);
             cfg.windowHeight = static_cast<int>(after.y);
             PPET_LOG_TAG("WINDOW",
-                         "渲染倍率 %.2fx -> %.2fx，窗口 %dx%d -> %dx%d（桌面可用 %dx%d）",
-                         static_cast<double>(previousScale),
-                         static_cast<double>(targetScale),
+                         "渲染倍率 %.2fx -> %.2fx，窗口 %dx%d -> %dx%d（面积 %d px²）",
+                         static_cast<double>(previousScale), static_cast<double>(targetScale),
                          static_cast<int>(before.x), static_cast<int>(before.y),
                          static_cast<int>(after.x), static_cast<int>(after.y),
-                         maxW, maxH);
-        } else {
-            render_.appliedRenderScale = targetScale;
+                         target.width * target.height);
         }
+        render_.appliedRenderScale = targetScale;
     }
 
     // 需求 6：广播「配置变更」事件（含本次变化的关键字段），插件可据此响应。

@@ -37,8 +37,10 @@ struct AppConfig {
     /// 旧配置没有这个字段时 Load() 会按路径补齐，向后兼容。
     std::vector<std::string> modelNames;
 
-    /// 渲染缩放（1.0 为基准）：整个渲染窗口的缩放倍率，改变时窗口尺寸
-    /// 会等比调整，模型始终完整显示（见 WindowFit.hpp / Q2）。
+    /// 渲染缩放（1.0 为基准）：渲染窗口的**面积**倍率。
+    /// 1.0x 的窗口面积 = 主显示器总像素 × 5%；倍率 scale 时面积等比缩放，
+    /// 宽高比取模型内容帧（见 WindowFit.hpp::WindowSizeForArea）。
+    /// 范围 [0.01, 10.00]。
     float renderScale = 1.0f;
 
     /// 加载模型后按「模型实际帧宽高比」自动调整渲染窗口尺寸。

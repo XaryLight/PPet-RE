@@ -193,39 +193,31 @@ bool App::LoadModel(const std::string& path, ModelLoadError& out, bool notifyUse
     // 需求 6：广播「模型加载」事件，插件可据此做初始化 / 打招呼。
     EmitPluginEvent(plugin::PluginEventKind::ModelLoaded, cleanPath);
 
-    // 【渲染窗口按实际帧宽高比自适应】
-    // 3D 后端用包围盒 X/Y，Live2D 用 Cubism 画布尺寸。横向模型（宽 > 高）
-    // 在固定的竖窗口里会被左右截断，或被迫整体缩小到看不清；按内容宽高比
-    // 调整窗口后，模型既完整又占满画面。
+    // 【渲染窗口按内容宽高比 + 面积倍率自适应】
+    // 加载模型后按新面积公式重算窗口：1.0x 的窗口面积 = 主显示器像素 × 5%，
+    // 宽高比取模型内容帧（3D 用包围盒 X/Y，Live2D 用 Cubism 内容帧），
+    // 横向模型自动变宽、纵向模型自动变高，且不截断。
     if (cfg.autoFitWindow) {
         const float aspect = runtime_.model->PreferredFrameAspect();
         if (aspect > 0.05f && aspect < 20.0f) {
             const Vec2 before = runtime_.window.Size();
-            const IntRect desk = DesktopRect();
-            const int maxW = std::max(160, desk.width - 24);
-            const int maxH = std::max(200, desk.height - 24);
-            int newH = std::clamp(static_cast<int>(before.y), 200, std::min(2000, maxH));
-            int newW = std::clamp(static_cast<int>(static_cast<float>(newH) * aspect * 1.08f),
-                                  160, maxW);
-            // 宽度被桌面限制时等比压低高度，保持宽高比不失真。
-            if (static_cast<float>(newW) / static_cast<float>(newH) < aspect) {
-                newH = std::max(160, static_cast<int>(static_cast<float>(newW) / aspect));
-            }
-            const int dw = newW > static_cast<int>(before.x)
-                               ? newW - static_cast<int>(before.x)
-                               : static_cast<int>(before.x) - newW;
-            const int dh = newH > static_cast<int>(before.y)
-                               ? newH - static_cast<int>(before.y)
-                               : static_cast<int>(before.y) - newH;
-            if (dw > 8 || dh > 8) {
-                runtime_.window.SetSize(newW, newH);
-                const Vec2 after = runtime_.window.Size();
-                cfg.windowWidth = static_cast<int>(after.x);
-                cfg.windowHeight = static_cast<int>(after.y);
-                ClampWindowToDesktop();
-                PPET_LOG_TAG("WINDOW", "按模型帧宽高比 %.2f 调整渲染窗口：%dx%d -> %dx%d",
-                             static_cast<double>(aspect), static_cast<int>(before.x),
-                             static_cast<int>(before.y), cfg.windowWidth, cfg.windowHeight);
+            const WindowSize target = ComputeWindowSizeForScale(cfg.renderScale);
+            if (target.width > 0 && target.height > 0) {
+                const int dw = std::abs(target.width - static_cast<int>(before.x));
+                const int dh = std::abs(target.height - static_cast<int>(before.y));
+                if (dw > 8 || dh > 8) {
+                    runtime_.window.SetSize(target.width, target.height);
+                    const Vec2 after = runtime_.window.Size();
+                    cfg.windowWidth = static_cast<int>(after.x);
+                    cfg.windowHeight = static_cast<int>(after.y);
+                    ClampWindowToDesktop();
+                    PPET_LOG_TAG("WINDOW",
+                                 "按模型帧宽高比 %.2f 与倍率 %.2fx 调整渲染窗口：%dx%d -> %dx%d",
+                                 static_cast<double>(aspect),
+                                 static_cast<double>(cfg.renderScale),
+                                 static_cast<int>(before.x), static_cast<int>(before.y),
+                                 cfg.windowWidth, cfg.windowHeight);
+                }
             }
         }
     }

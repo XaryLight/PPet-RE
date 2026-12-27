@@ -205,7 +205,7 @@ void SettingsPanel::BuildUi() {
         impl_->renderSizeLabel = renderSizeLabel;
         auto* scaleRow = new QHBoxLayout();
         auto* renderScaleSlider = new QSlider(Qt::Horizontal, renderGroup);
-        renderScaleSlider->setRange(25, 400);  // 0.25× ~ 4.00×
+        renderScaleSlider->setRange(1, 1000);  // 0.01× ~ 10.00×
         renderScaleSlider->setValue(100);
         auto* renderScaleValue = new QLabel("1.00×", renderGroup);
         impl_->renderScaleSlider = renderScaleSlider;

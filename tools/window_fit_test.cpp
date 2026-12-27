@@ -73,12 +73,61 @@ void TestDesktopClamp() {
           "无效输入返回 1.0");
 }
 
+void TestWindowSizeForArea() {
+    std::printf("-- 面积倍率 → 窗口尺寸 --\n");
+    // 1920x1080 主显示器：Pm = 1920*1080*5% = 103680 px²。
+    const float screenW = 1920.0f, screenH = 1080.0f;
+
+    // 1.0x、宽高比 1.0 → 面积 103680，W=H=sqrt(103680)≈322。
+    const WindowSize s1 = WindowSizeForArea(screenW, screenH, 1.0f, 1.0f,
+                                            kRenderBaseFraction, 160, 200, 4000, 4000);
+    Check(s1.width > 0 && s1.height > 0, "1.0x 产出有效尺寸");
+    Check(std::abs(static_cast<double>(s1.width) * s1.height - 103680.0) < 2000.0,
+          "1.0x 窗口面积 ≈ 屏幕总像素 5%（103680）");
+    Check(std::abs(s1.width - s1.height) <= 1, "宽高比 1.0 时窗口接近正方形");
+
+    // 面积随倍率线性：2.0x 面积翻倍，线性尺寸乘 sqrt(2)。
+    const WindowSize s2 = WindowSizeForArea(screenW, screenH, 1.0f, 2.0f,
+                                            kRenderBaseFraction, 160, 200, 4000, 4000);
+    const double area1 = static_cast<double>(s1.width) * s1.height;
+    const double area2 = static_cast<double>(s2.width) * s2.height;
+    Check(std::abs(area2 - area1 * 2.0) / (area1 * 2.0) < 0.02, "2.0x 面积翻倍");
+
+    // 横向内容宽高比 2.0 → W/H≈2。
+    const WindowSize wide = WindowSizeForArea(screenW, screenH, 2.0f, 1.0f,
+                                              kRenderBaseFraction, 160, 200, 4000, 4000);
+    Check(Near(static_cast<float>(wide.width) / static_cast<float>(wide.height), 2.0f, 0.05f),
+          "横向模型（aspect=2）窗口宽高比≈2");
+
+    // 4.0x 面积 = 4 倍 1.0x。
+    const WindowSize s4 = WindowSizeForArea(screenW, screenH, 1.0f, 4.0f,
+                                            kRenderBaseFraction, 160, 200, 4000, 4000);
+    const double area4 = static_cast<double>(s4.width) * s4.height;
+    Check(std::abs(area4 - area1 * 4.0) / (area1 * 4.0) < 0.02, "4.0x 面积四倍");
+
+    // 无效输入返回空。
+    const WindowSize bad = WindowSizeForArea(0.0f, 1080.0f, 1.0f, 1.0f,
+                                             kRenderBaseFraction, 160, 200, 4000, 4000);
+    Check(bad.width == 0 && bad.height == 0, "屏幕宽为 0 返回空");
+    const WindowSize badAspect = WindowSizeForArea(screenW, screenH, 0.0f, 1.0f,
+                                                   kRenderBaseFraction, 160, 200, 4000, 4000);
+    Check(badAspect.width == 0 && badAspect.height == 0, "无效宽高比返回空");
+
+    // 桌面限制：极小屏幕 + 大倍率，窗口整体收缩到 max 内且保持宽高比。
+    const WindowSize clamped = WindowSizeForArea(screenW, screenH, 2.0f, 10.0f,
+                                                 kRenderBaseFraction, 160, 200, 800, 600);
+    Check(clamped.width <= 800 && clamped.height <= 600, "不超出桌面可用范围");
+    Check(Near(static_cast<float>(clamped.width) / static_cast<float>(clamped.height), 2.0f, 0.06f),
+          "被桌面限制时仍保持内容宽高比");
+}
+
 }  // namespace
 
 int main() {
     std::printf("=== WindowFit 单元测试 ===\n");
     TestScaleWindowSize();
     TestDesktopClamp();
+    TestWindowSizeForArea();
     std::printf("=== %d 项检查，失败 %d ===\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

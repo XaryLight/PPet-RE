@@ -13,6 +13,7 @@
 #include <src/tools/core/Config.hpp>
 #include <src/tools/core/I18n.hpp>
 #include <src/tools/core/ModelPackage.hpp>
+#include <src/tools/core/WindowFit.hpp>
 #include <src/tools/model/Model.hpp>
 #include <src/tools/model/ModelError.hpp>
 #include <src/tools/model/WindowSittingController.hpp>
@@ -109,6 +110,11 @@ private:
 
     /// 当前虚拟桌面矩形（来自 GlobalCursorTracker，可能为负坐标）。
     IntRect DesktopRect() const;
+
+    /// 按新渲染倍率语义（面积）计算目标窗口尺寸。
+    /// 1.0x 的窗口面积 = 主显示器总像素 × 5%；倍率 scale 时面积等比缩放，
+    /// 宽高比取模型内容帧（无模型则取当前窗口宽高比），再收缩到桌面可用范围。
+    WindowSize ComputeWindowSizeForScale(float scale);
 
     /// 把窗口钳制回虚拟桌面可见范围并落位。
     /// 用于：加载配置后、拖动结束、托盘重置后 —— 杜绝「窗口跑到桌面外够不着」。
@@ -260,9 +266,9 @@ private:
         std::string lastPreviewPath;
         std::string lastEvidenceError;
 
-        /// 【Q2】当前窗口尺寸所代表的「渲染倍率」基准。配置变化时按
-        /// targetScale / appliedRenderScale 的比值增量调整窗口，避免累乘漂移。
-        /// 启动时初始化为 config.renderScale（见 Init 中窗口创建之后）。
+        /// 最近一次已应用到窗口的渲染倍率，用于检测配置里的倍率是否变化。
+        /// 窗口尺寸按绝对面积公式（WindowSizeForArea）重算，不依赖上一次尺寸，
+        /// 因此无漂移问题。启动时初始化为 config.renderScale。
         float appliedRenderScale = 1.0f;
 
         bool adaptiveFpsEnabled = true;

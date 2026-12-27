@@ -68,7 +68,7 @@ RenderContext App::BuildRenderContext(float deltaTime) const {
     ctx.viewportWidth = vp.width;
     ctx.viewportHeight = vp.height;
     ctx.deltaTime = deltaTime;
-    // 渲染缩放（Q2）：整个窗口的倍率，App 已据此调整窗口尺寸；
+    // 渲染缩放（面积倍率）：App 已据此绝对计算窗口尺寸；
     // 模型取景恒按 1.0 倍，此字段保留给运行时诊断与插件读取。
     ctx.renderScale = runtime_.configStore.config().renderScale;
 

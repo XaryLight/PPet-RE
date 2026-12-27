@@ -213,7 +213,10 @@ bool ConfigStore::Load(const std::string& path, std::string& error) {
     config_.modelNames = model_naming::ResolveNames(config_.modelList, config_.modelNames);
 
     // 合法性校验：越界的数值回退到默认范围，避免异常配置导致渲染错乱。
-    if (config_.renderScale < 0.25f || config_.renderScale > 4.0f) config_.renderScale = 1.0f;
+    // 渲染倍率语义：窗口面积倍率，范围 [0.01, 10.00]。
+    if (config_.renderScale < 0.01f || config_.renderScale > 10.0f) {
+        config_.renderScale = 1.0f;
+    }
     if (config_.trackingRadius < 50.0f) config_.trackingRadius = 50.0f;
     if (config_.trackingRadius > 5000.0f) config_.trackingRadius = 5000.0f;
     if (config_.maxTrackingAngle < 0.0f || config_.maxTrackingAngle > 90.0f) {
