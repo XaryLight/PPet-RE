@@ -42,11 +42,6 @@
 #include <windows.h>
 #include <dwmapi.h>
 
-// 老版本 SDK 没有这个常量（Win10 2004 引入），手工补上避免编译失败。
-#ifndef WDA_EXCLUDEFROMCAPTURE
-#define WDA_EXCLUDEFROMCAPTURE 0x00000011
-#endif
-
 #elif defined(__APPLE__)
 // 本文件在 Apple 平台需要以 Objective-C++ 编译（CMake 中通过
 // set_source_files_properties(... LANGUAGE OBJCXX) 指定）。
@@ -615,11 +610,11 @@ void Window::ApplyPlatformOptions(const WindowOptions& options) {
     SetWindowPos(hwnd, options.alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-    // 屏幕录制/截图排除：桌宠出现在直播画面里通常不是用户想要的。
-    // WDA_EXCLUDEFROMCAPTURE 需要 Win10 2004+，旧版本退化为 WDA_MONITOR（窗口显示为黑块）。
-    if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)) {
-        SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
-    }
+    // 桌宠必须能被正常截图 / 录屏。此前这里调用
+    //   SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
+    // 会让窗口在 PrintScreen、截图工具、录屏软件里被系统排除（显示为透明或
+    // 黑块）。改为显式恢复默认的 WDA_NONE，窗口正常参与屏幕捕获。
+    SetWindowDisplayAffinity(hwnd, WDA_NONE);
 #elif defined(__APPLE__)
     NSWindow* ns = reinterpret_cast<NSWindow*>(glfwGetCocoaWindow(window_));
     if (!ns) {

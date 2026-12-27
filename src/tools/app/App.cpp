@@ -510,12 +510,19 @@ WindowSize App::ComputeWindowSizeForScale(float scale) {
         if (size.y > 0.0f) aspect = size.x / size.y;
     }
 
-    // 3) 桌面可用范围（窗口尺寸上限），并保底最小尺寸。
+    // 3) 取景边距：有效内容占窗口的线性比例，按后端区分。
+    const float contentMargin =
+        (runtime_.model && runtime_.model->Type() == ModelType::Live2D)
+            ? kRenderContentMarginLive2D
+            : kRenderContentMarginMesh;
+
+    // 4) 桌面可用范围（窗口尺寸上限），并保底最小尺寸。
     const IntRect desk = DesktopRect();
     const int maxW = std::max(160, desk.width - 24);
     const int maxH = std::max(200, desk.height - 24);
     return WindowSizeForArea(static_cast<float>(screenW), static_cast<float>(screenH),
-                             aspect, scale, kRenderBaseFraction, 160, 200, maxW, maxH);
+                             aspect, scale, kRenderBaseFraction, contentMargin, 160, 200,
+                             maxW, maxH);
 }
 
 void App::ApplyConfig() {

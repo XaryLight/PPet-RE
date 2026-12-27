@@ -165,8 +165,11 @@ void App::CollectFrameEvidence(bool wantPreview) {
     if (healthy == render_.lastEvidenceLoggedHealthy) return;
     render_.lastEvidenceLoggedHealthy = healthy;
     if (healthy) {
-        PPET_LOG_TAG("RENDER", "渲染像素证据恢复正常：%lld / %lld 非透明像素（%.2f%%）",
-                     stats.nonTransparent, stats.totalPixels, stats.coveragePercent);
+        PPET_LOG_TAG("RENDER",
+                     "渲染像素证据恢复正常：%lld / %lld 非透明像素（%.2f%%），"
+                     "有效矩形 %dx%d（%lld px²）",
+                     stats.nonTransparent, stats.totalPixels, stats.coveragePercent,
+                     stats.ContentWidth(), stats.ContentHeight(), stats.ContentArea());
     } else {
         PPET_LOG_TAG_ERR("RENDER",
                          "渲染像素证据异常：帧缓冲 %d x %d 内 0 个非透明像素，"

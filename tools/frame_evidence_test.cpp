@@ -113,6 +113,47 @@ int main() {
               "350x600 帧：覆盖率约 20.75%，与 render_verify 结论一致");
     }
 
+    std::printf("== 有效像素最小矩形（bbox，需求：P 趋近 S/20*scale）==\n");
+    {
+        // 4x4 帧，仅 (1,1) 一个非透明像素。
+        std::vector<unsigned char> f(4 * 4 * 4, 0);
+        f[(1 * 4 + 1) * 4 + 3] = 255;
+        const auto s = AnalyzeFramePixels(f.data(), 4, 4);
+        Check(s.HasContent() && s.bboxMinX == 1 && s.bboxMaxX == 1 &&
+                  s.bboxMinY == 1 && s.bboxMaxY == 1,
+              "单像素 bbox 为 (1,1)-(1,1)");
+        Check(s.ContentWidth() == 1 && s.ContentHeight() == 1 && s.ContentArea() == 1,
+              "单像素有效矩形 P=1");
+    }
+    {
+        // 4x4 帧，非透明像素铺满 (1,1)-(2,2) 的 2x2 矩形。
+        std::vector<unsigned char> f(4 * 4 * 4, 0);
+        for (int y = 1; y <= 2; ++y)
+            for (int x = 1; x <= 2; ++x) f[(y * 4 + x) * 4 + 3] = 255;
+        const auto s = AnalyzeFramePixels(f.data(), 4, 4);
+        Check(s.bboxMinX == 1 && s.bboxMaxX == 2 && s.bboxMinY == 1 && s.bboxMaxY == 2,
+              "2x2 内容 bbox 为 (1,1)-(2,2)");
+        Check(s.ContentWidth() == 2 && s.ContentHeight() == 2 && s.ContentArea() == 4,
+              "有效矩形 Px=2 Py=2 P=4");
+    }
+    {
+        // 对角非透明像素 (0,0) 与 (3,3)：bbox 覆盖整帧。
+        std::vector<unsigned char> f(4 * 4 * 4, 0);
+        f[3] = 255;
+        f[(3 * 4 + 3) * 4 + 3] = 255;
+        const auto s = AnalyzeFramePixels(f.data(), 4, 4);
+        Check(s.bboxMinX == 0 && s.bboxMaxX == 3 && s.bboxMinY == 0 && s.bboxMaxY == 3,
+              "对角像素 bbox 覆盖整帧");
+        Check(s.ContentArea() == 16, "有效矩形面积 = 全帧 16");
+    }
+    {
+        // 全透明：无有效矩形。
+        const auto s = AnalyzeFramePixels(MakeFrame(4, 4, 0, 0, 0, 0).data(), 4, 4);
+        Check(!s.HasContent() && s.ContentWidth() == 0 && s.ContentHeight() == 0 &&
+                  s.ContentArea() == 0,
+              "全透明帧无有效矩形");
+    }
+
     std::printf("\nframe_evidence_test: %d 项检查，%d 项失败\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

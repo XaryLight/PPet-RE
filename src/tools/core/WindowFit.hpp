@@ -57,38 +57,48 @@ inline float EffectiveScaleRatio(int beforeW, int beforeH, int afterW, int after
                     static_cast<float>(afterH) / static_cast<float>(beforeH));
 }
 
-/// 1.0x 渲染倍率对应的窗口面积占屏幕（主显示器）总像素的比例。
-/// 需求：Pm = Xmax * Ymax * 5%，1.0x 的桌宠窗口面积就等于这个 Pm。
+/// 1.0x 渲染倍率对应的「有效像素矩形面积」占屏幕（主显示器）总像素的比例。
+/// 需求：Pm = Xmax * Ymax * 5%（= S/20），1.0x 时有效像素矩形面积就等于 Pm。
 inline constexpr float kRenderBaseFraction = 0.05f;
 
-/// 由「目标窗口面积 + 内容宽高比」反推窗口尺寸（新渲染倍率语义）。
+/// 各后端「有效内容占窗口」的取景边距（线性比例）。
+/// 有效像素矩形面积 = 窗口面积 × contentMargin²。
+///   - Live2D：contain fit，内容占窗口 95%。
+///   - PMX / VRM：视体取景 kFramingMargin=1.12，模型占视口 1/1.12 ≈ 0.8929。
+inline constexpr float kRenderContentMarginLive2D = 0.95f;
+inline constexpr float kRenderContentMarginMesh = 1.0f / 1.12f;  // ≈ 0.8929
+
+/// 由「目标有效像素面积 + 内容宽高比 + 取景边距」反推窗口尺寸。
 ///
-/// 需求：renderScale 对应渲染窗口的**总像素面积**，而不是窗口线性尺寸。
-///   Pm = screenW * screenH * baseFraction      （1.0x 基准面积）
-///   A  = Pm * scale                            （倍率 scale 的目标窗口面积）
-///   W  = sqrt(A * aspect)，H = sqrt(A / aspect)  （按内容宽高比分配宽高）
-/// 这样倍率每增大一倍，窗口面积就翻倍（线性尺寸只乘 sqrt(2)），且宽高比
-/// 始终与模型内容帧一致，不截断。
+/// 需求：renderScale 对应「有效像素矩形 P 的总像素面积」，而不是窗口面积：
+///   Pm = screenW * screenH * baseFraction      （1.0x 基准有效面积，= S/20）
+///   A  = Pm * scale                            （倍率 scale 的目标有效面积）
+///   有效面积 = 窗口面积 * contentMargin²        （取景时四周留边）
+///   窗口面积 = A / contentMargin²
+///   W = sqrt(窗口面积 * aspect)，H = sqrt(窗口面积 / aspect)
+/// 这样倍率每翻一倍，有效像素面积翻倍，且宽高比与模型内容帧一致、不截断。
 ///
 /// 之后整体收缩到桌面可用范围（保持宽高比），最后各自 clamp 到 [min, max]
 /// 兜底（极小倍率下保证窗口至少可见）。
 ///
 /// @param screenW/screenH 主显示器像素尺寸（Xmax / Ymax）
 /// @param aspect          内容宽高比 width/height（来自 PreferredFrameAspect）
-/// @param scale           渲染倍率，范围 (0.01, 10.00]
-/// @param baseFraction    1.0x 基准面积占屏幕总像素的比例（默认 0.05）
+/// @param scale           渲染倍率，范围 [0.01, 10.00]
+/// @param baseFraction    1.0x 基准有效面积占屏幕总像素的比例（默认 0.05 = S/20）
+/// @param contentMargin   有效内容占窗口的线性比例（取景边距，如 0.95）
 inline WindowSize WindowSizeForArea(float screenW, float screenH, float aspect,
-                                    float scale, float baseFraction, int minW, int minH,
-                                    int maxW, int maxH) {
+                                    float scale, float baseFraction, float contentMargin,
+                                    int minW, int minH, int maxW, int maxH) {
     if (!(screenW > 0.0f) || !(screenH > 0.0f) || !(scale > 0.0f) ||
         !(aspect > 0.05f) || !(aspect < 20.0f) || maxW < minW || maxH < minH ||
-        baseFraction <= 0.0f) {
+        baseFraction <= 0.0f || !(contentMargin > 0.0f) || !(contentMargin <= 1.0f)) {
         return {};
     }
-    const double area =
-        static_cast<double>(screenW) * static_cast<double>(screenH) * baseFraction * scale;
-    double w = std::sqrt(area * aspect);
-    double h = std::sqrt(area / aspect);
+    const double targetContentArea = static_cast<double>(screenW) *
+                                     static_cast<double>(screenH) * baseFraction * scale;
+    const double windowArea = targetContentArea / (contentMargin * contentMargin);
+    double w = std::sqrt(windowArea * aspect);
+    double h = std::sqrt(windowArea / aspect);
     const double shrink =
         std::min(1.0, std::min(static_cast<double>(maxW) / std::max(w, 1.0),
                                static_cast<double>(maxH) / std::max(h, 1.0)));
