@@ -129,6 +129,12 @@ private:
     /// 配置语言变化时刷新界面文案与托盘菜单（由设置面板回调触发）。
     void RefreshLanguageIfNeeded();
 
+    /// 重建台词库（US-012/US-013）：外部台词包优先，缺失/损坏时回落到
+    /// 「当前语言」对应的内置库。启动时与语言切换时共用，避免两处逻辑漂移。
+    /// @param reason 触发原因（"startup" / "language" / "console"），只用于日志。
+    /// @return 一行可读的结果摘要（控制台 `dialogue reload` 直接打印）。
+    std::string ReloadDialoguePack(const char* reason);
+
     /// 广播一个插件事件（需求 6：插件系统事件总线）。
     /// 应用各处的「模型加载 / 动作播放 / 配置变更 / 互动 / 帧心跳」都会经此发出，
     /// 所有已启用且关心该类型的插件都会收到。

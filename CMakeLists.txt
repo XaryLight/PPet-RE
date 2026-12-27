@@ -1546,6 +1546,13 @@ ppet_add_simple_test(dialogue_pack
     src/tools/agent/DialoguePack.cpp
     src/tools/core/FileIO.cpp)
 
+# US-013：英文内置台词库 + 语言切换重载 + 运行期追加（纯逻辑）。
+ppet_add_simple_test(dialogue_language
+    tools/dialogue_language_test.cpp
+    src/tools/agent/DialoguePack.cpp
+    src/tools/app/DialogueDirector.cpp
+    src/tools/core/FileIO.cpp)
+
 # US-006：窗口几何与拖拽编排（纯逻辑，复用 Math/WindowFit）。
 ppet_add_simple_test(window_placement
     tools/window_placement_test.cpp
@@ -1621,6 +1628,12 @@ add_test(NAME error_dialog_smoke
 set_tests_properties(error_dialog_smoke PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     SKIP_RETURN_CODE 2)
+# ASAN 下本用例会在退出期被 LeakSanitizer 判为泄漏，但栈全部落在第三方：
+# QLabel::setHtml -> QTextDocument -> QFontEngineMultiFontConfig -> libfontconfig
+# 的 FcFontMatch/FcFontRenderPrepare 字体回退缓存（fontconfig 进程级缓存，
+# 退出时并不释放）。与项目代码无关，且在基线提交上同样复现。
+# 与 6 个 GL 图形用例同一处理：只关泄漏检测，ASAN 的越界/UAF 检测仍然生效。
+ppet_no_leak_check(error_dialog_smoke)
 
 # ---------------------------------------------------------------------------
 # 文案翻译器（Compiler/i18n_gen）的单元测试
@@ -1697,6 +1710,9 @@ if(TARGET ppet_debug_panel_smoke)
     set_tests_properties(debug_panel_smoke PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         SKIP_RETURN_CODE 2)
+    # 同 error_dialog_smoke：诊断面板用 QLabel::setHtml 渲染富文本，退出期
+    # libfontconfig 的字体回退缓存会被 LeakSanitizer 记账（第三方泄漏，基线即存在）。
+    ppet_no_leak_check(debug_panel_smoke)
 endif()
 
 if(TARGET ppet_bubble_widget_smoke)

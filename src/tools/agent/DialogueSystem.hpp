@@ -147,6 +147,43 @@ inline PhraseBook DefaultPhraseBook() {
     return book;
 }
 
+/// 内置英文默认台词库（US-013）：与中文库同结构，覆盖七档、每档不少于 3 句。
+///
+/// 约束：每句不超过 24 个字符（SpeechController 的气泡字数上限 maxChars），
+/// 否则会被截断成「…」而读起来像坏掉；写新句子时务必数一下长度。
+inline PhraseBook DefaultPhraseBookEn() {
+    PhraseBook book;
+    book.AddBatch({
+        {"Just daydreaming...", AgentStateKind::Idle},
+        {"Let's do our best!", AgentStateKind::Idle},
+        {"What's for dinner?", AgentStateKind::Idle},
+        {"Want to chat a bit?", AgentStateKind::Idle},
+        {"Nice weather today", AgentStateKind::Idle},
+        {"Hmm, let me think...", AgentStateKind::Thinking},
+        {"Sorting my thoughts", AgentStateKind::Thinking},
+        {"One moment, thinking", AgentStateKind::Thinking},
+        {"The key point is...", AgentStateKind::Thinking},
+        {"Almost done, hang on", AgentStateKind::Working},
+        {"Working on it!", AgentStateKind::Working},
+        {"Handling a task now", AgentStateKind::Working},
+        {"Halfway there already", AgentStateKind::Working},
+        {"Waiting for a result", AgentStateKind::Waiting},
+        {"A reply is coming", AgentStateKind::Waiting},
+        {"Hold on, slow network", AgentStateKind::Waiting},
+        {"All done!", AgentStateKind::Success},
+        {"Everything went well", AgentStateKind::Success},
+        {"Task complete, yay!", AgentStateKind::Success},
+        {"Oops, something broke", AgentStateKind::Error},
+        {"Something looks wrong", AgentStateKind::Error},
+        {"Shall we try again?", AgentStateKind::Error},
+        {"Hey there!", AgentStateKind::Greeting},
+        {"Hehe, you found me", AgentStateKind::Greeting},
+        {"Welcome back!", AgentStateKind::Greeting},
+        {"Nice to see you!", AgentStateKind::Greeting},
+    });
+    return book;
+}
+
 /// 气泡/说话状态机：控制「现在该不该说话、说什么、说多久」。
 ///
 /// 设计要点（对齐 FULASKA 的 bubble.js）：

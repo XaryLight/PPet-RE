@@ -22,6 +22,7 @@
 
 #include <src/tools/core/Log.hpp>
 #include <src/tools/core/ModelNaming.hpp>
+#include <src/tools/agent/DialoguePack.hpp>
 #include <src/tools/model/ModelError.hpp>
 #include <src/tools/app/ConsoleFormat.hpp>
 
@@ -30,6 +31,26 @@ namespace ppet {
 // 纯格式化/解析逻辑已抽到 console_fmt（可独立单测，见 ConsoleFormat.hpp）。
 // 这里保留 using 只为让下方分派代码维持原有简短调用名。
 using namespace console_fmt;
+
+namespace {
+
+/// 从原始剩余串里跳过前 n 个空白分隔的 token，返回其后的原文（保留内部空格）。
+/// `dialogue add <state> <text>` 用它取 text：分词结果重新拼接会丢空格，
+/// 而台词里的空格是有意义的（英文句子）。
+std::string TailAfterTokens(const std::string& tail, int tokens) {
+    std::size_t pos = 0;
+    for (int i = 0; i < tokens; ++i) {
+        pos = tail.find_first_not_of(" \t", pos);
+        if (pos == std::string::npos) return std::string();
+        pos = tail.find_first_of(" \t", pos);
+        if (pos == std::string::npos) return std::string();
+    }
+    pos = tail.find_first_not_of(" \t", pos);
+    if (pos == std::string::npos) return std::string();
+    return tail.substr(pos);
+}
+
+}  // namespace
 
 void App::SetConsoleOptions(bool force, std::string script) {
     runtime_.consoleForce = force;
@@ -374,6 +395,60 @@ std::string App::ExecuteConsoleCommand(const console::Command& cmd) {
         return runtime_.model->SetExpressionPreset(a[0])
                    ? "Success: 表情 -> " + a[0]
                    : "fail: 没有找到表情 " + a[0] + "（用 expression list 查看）";
+    }
+
+    // ---------------------------------------------------------------- dialogue
+    if (v == "dialogue" || v == "phrases") {
+        const std::string sub = a.empty() ? std::string() : a[0];
+        const std::string usage = runtime_.strings.dialogueUsage +
+                                   ": dialogue reload | dialogue list [state] | "
+                                   "dialogue add <state> <text>";
+        if (sub == "reload") {
+            // 与启动/语言切换共用同一条加载路径，保证「控制台重载」与「自动重载」结果一致。
+            return ReloadDialoguePack("console");
+        }
+        if (sub == "list") {
+            const agent::PhraseBook& book = runtime_.dialogue.PhraseBookRef();
+            std::vector<std::vector<std::string>> rows;
+            if (a.size() >= 2) {
+                agent::AgentStateKind kind = agent::AgentStateKind::Idle;
+                if (!agent::AgentStateFromName(a[1], &kind)) {
+                    return "fail: " + runtime_.strings.dialogueUnknownState + " " + a[1] +
+                           "（可选：idle/thinking/working/waiting/success/error/greeting）";
+                }
+                for (const agent::Phrase& p : book.All()) {
+                    if (p.kind == kind) rows.push_back({agent::AgentStateName(p.kind), p.text});
+                }
+            } else {
+                for (const agent::Phrase& p : book.All()) {
+                    rows.push_back({agent::AgentStateName(p.kind), p.text});
+                }
+            }
+            std::ostringstream os;
+            os << runtime_.strings.dialogueTitle << "（" << rows.size()
+               << runtime_.strings.dialogueCountSuffix << "）\n";
+            if (rows.empty()) return os.str();
+            os << console::FormatTable({"State", "Text"}, rows);
+            return os.str();
+        }
+        if (sub == "add") {
+            if (a.size() < 3) return usage;
+            agent::AgentStateKind kind = agent::AgentStateKind::Idle;
+            if (!agent::AgentStateFromName(a[1], &kind)) {
+                return "fail: " + runtime_.strings.dialogueUnknownState + " " + a[1] +
+                       "（可选：idle/thinking/working/waiting/success/error/greeting）";
+            }
+            // 文本取原始剩余串（保留用户输入的空格），而不是用分词结果重新拼接。
+            const std::string text = TailAfterTokens(cmd.tail, 2);
+            if (!runtime_.dialogue.AddPhrase(text, kind)) {
+                return "fail: " + runtime_.strings.dialogueAddFailed;
+            }
+            return "Success: " + runtime_.strings.dialogueAdded + text + " [" +
+                   agent::AgentStateName(kind) + "]（仅本次运行有效，"
+                   "要永久生效请写进 <配置目录>/dialogues/" +
+                   agent::DialoguePackFileNameForLanguage(cfg.language) + "）";
+        }
+        return usage;
     }
 
     // ---------------------------------------------------------------- speak

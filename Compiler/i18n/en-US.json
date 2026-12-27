@@ -101,5 +101,15 @@
   "expressionSad": "Sad",
   "expressionSurprised": "Surprised",
   "randomExpression": "Random idle expression",
-  "randomExpressionNow": "Random expression now"
+  "randomExpressionNow": "Random expression now",
+  "dialogueTitle": "Phrase book",
+  "dialogueSourceExternal": "External pack: ",
+  "dialogueSourceBuiltin": "Built-in phrase book",
+  "dialogueCountSuffix": " phrases",
+  "dialogueLangZh": "Chinese",
+  "dialogueLangEn": "English",
+  "dialogueUsage": "Usage",
+  "dialogueUnknownState": "Unknown state",
+  "dialogueAdded": "Phrase added: ",
+  "dialogueAddFailed": "Add failed: empty text"
 }

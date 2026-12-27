@@ -83,7 +83,7 @@ void TestHelp() {
     std::printf("-- 帮助文本 --\n");
     std::string help = HelpText();
     Check(!help.empty(), "帮助非空");
-    for (const char* keyword : {"list", "select", "debug", "re", "action", "speak"}) {
+    for (const char* keyword : {"list", "select", "debug", "re", "action", "speak", "dialogue"}) {
         Check(help.find(keyword) != std::string::npos, "帮助含指令说明");
     }
 }

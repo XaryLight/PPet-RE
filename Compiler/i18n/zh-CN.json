@@ -101,5 +101,15 @@
   "expressionSad": "难过",
   "expressionSurprised": "惊讶",
   "randomExpression": "待机随机表情",
-  "randomExpressionNow": "立即随机表情"
+  "randomExpressionNow": "立即随机表情",
+  "dialogueTitle": "台词库",
+  "dialogueSourceExternal": "外部台词包：",
+  "dialogueSourceBuiltin": "内置台词库",
+  "dialogueCountSuffix": " 条",
+  "dialogueLangZh": "中文",
+  "dialogueLangEn": "英文",
+  "dialogueUsage": "用法",
+  "dialogueUnknownState": "未知状态",
+  "dialogueAdded": "已追加台词：",
+  "dialogueAddFailed": "追加失败：文本为空"
 }

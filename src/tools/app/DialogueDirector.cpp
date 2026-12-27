@@ -4,6 +4,9 @@
 
 #include <utility>
 
+#include <src/tools/agent/DialoguePack.hpp>
+#include <src/tools/core/Utf8.hpp>
+
 namespace ppet::app {
 
 bool DialogueDirector::Say(agent::AgentStateKind kind, int priority) {
@@ -13,6 +16,16 @@ bool DialogueDirector::Say(agent::AgentStateKind kind, int priority) {
 
 bool DialogueDirector::SayText(const std::string& text, int priority) {
     return speech_.Say(text, priority);
+}
+
+bool DialogueDirector::AddPhrase(const std::string& text, agent::AgentStateKind kind) {
+    std::string clean = SanitizeUtf8(text);
+    if (clean.empty()) return false;
+    if (CountUtf8CodePoints(clean) > agent::kDialoguePackMaxCodePoints) {
+        clean = TruncateUtf8(clean, agent::kDialoguePackMaxCodePoints);
+    }
+    phraseBook_.Add(clean, kind);
+    return true;
 }
 
 DialogueTickResult DialogueDirector::Tick(float dt) {

@@ -2,6 +2,7 @@
 // 外部台词包解析实现（US-012）。
 #include <src/tools/agent/DialoguePack.hpp>
 
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <utility>
@@ -12,30 +13,6 @@
 #include <src/tools/core/Utf8.hpp>
 
 namespace ppet::agent {
-namespace {
-
-/// 7 档状态白名单：state 字符串 -> 枚举。
-/// 未知 state 一律跳过并计数，绝不猜（猜错会让桌宠在错误时机说错话）。
-bool StateFromName(const std::string& name, AgentStateKind* out) {
-    static const struct {
-        const char* key;
-        AgentStateKind kind;
-    } kTable[] = {
-        {"idle", AgentStateKind::Idle},          {"thinking", AgentStateKind::Thinking},
-        {"working", AgentStateKind::Working},    {"waiting", AgentStateKind::Waiting},
-        {"success", AgentStateKind::Success},    {"error", AgentStateKind::Error},
-        {"greeting", AgentStateKind::Greeting},
-    };
-    for (const auto& entry : kTable) {
-        if (name == entry.key) {
-            *out = entry.kind;
-            return true;
-        }
-    }
-    return false;
-}
-
-}  // namespace
 
 std::string DialoguePackFileName(const std::string& language) {
     if (language.empty()) return "zh-CN.json";
@@ -52,6 +29,41 @@ std::string DialoguePackFileName(const std::string& language) {
 
 std::string DialoguePackFileNameForLanguage(Language language) {
     return language == Language::English ? "en-US.json" : "zh-CN.json";
+}
+
+Language LanguageFromPackName(const std::string& language) {
+    // 只看前两个字符：en / EN / en-US / en_GB 都算英文，其余一律中文。
+    if (language.size() >= 2) {
+        const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(language[0])));
+        const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(language[1])));
+        if (a == 'e' && b == 'n') return Language::English;
+    }
+    return Language::Chinese;
+}
+
+PhraseBook DefaultPhraseBookForLanguage(Language language) {
+    return language == Language::English ? DefaultPhraseBookEn() : DefaultPhraseBook();
+}
+
+bool AgentStateFromName(const std::string& name, AgentStateKind* out) {
+    // 7 档状态白名单。未知 state 一律拒绝，绝不猜（猜错会让桌宠在错误时机说错话）。
+    static const struct {
+        const char* key;
+        AgentStateKind kind;
+    } kTable[] = {
+        {"idle", AgentStateKind::Idle},          {"thinking", AgentStateKind::Thinking},
+        {"working", AgentStateKind::Working},    {"waiting", AgentStateKind::Waiting},
+        {"success", AgentStateKind::Success},    {"error", AgentStateKind::Error},
+        {"greeting", AgentStateKind::Greeting},
+    };
+    if (out == nullptr) return false;
+    for (const auto& entry : kTable) {
+        if (name == entry.key) {
+            *out = entry.kind;
+            return true;
+        }
+    }
+    return false;
 }
 
 DialoguePackResult ParseDialoguePack(const std::string& jsonText, PhraseBook* out) {
@@ -107,7 +119,7 @@ DialoguePackResult ParseDialoguePack(const std::string& jsonText, PhraseBook* ou
         const auto stateIt = item.find("state");
         AgentStateKind kind = AgentStateKind::Idle;
         if (stateIt == item.end() || !stateIt->is_string() ||
-            !StateFromName(stateIt->get<std::string>(), &kind)) {
+            !AgentStateFromName(stateIt->get<std::string>(), &kind)) {
             ++result.skippedState;
             continue;
         }
@@ -125,7 +137,7 @@ DialoguePackResult ParseDialoguePack(const std::string& jsonText, PhraseBook* ou
     return result;
 }
 
-DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out) {
+DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out, Language fallback) {
     DialoguePackResult result;
     result.path = path;
     if (out == nullptr) {
@@ -138,7 +150,7 @@ DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out) {
     if (!ReadFileText(path, text, &error)) {
         // 文件缺失是最常见情况（用户没用台词包），不算错误，只降级。
         result.reason = "读取失败：" + error;
-        *out = DefaultPhraseBook();
+        *out = DefaultPhraseBookForLanguage(fallback);
         return result;
     }
 
@@ -147,7 +159,7 @@ DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out) {
     DialoguePackResult parsed = ParseDialoguePack(text, &staged);
     parsed.path = path;
     if (!parsed.usedExternal) {
-        *out = DefaultPhraseBook();
+        *out = DefaultPhraseBookForLanguage(fallback);
         return parsed;
     }
     *out = std::move(staged);
@@ -156,6 +168,8 @@ DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out) {
 
 DialoguePackResult LoadDialoguePackForLanguage(const std::string& configDir,
                                                const std::string& language, PhraseBook* out) {
+    // 路径按语言代码原样拼（保留「用户自定义语言包名」的能力），
+    // 降级时用哪种内置库则由 LanguageFromPackName 推断。
     std::string path;
     if (configDir.empty()) {
         path = "dialogues/" + DialoguePackFileName(language);
@@ -165,7 +179,21 @@ DialoguePackResult LoadDialoguePackForLanguage(const std::string& configDir,
         dir /= DialoguePackFileName(language);
         path = dir.string();
     }
-    return LoadDialoguePack(path, out);
+    return LoadDialoguePack(path, out, LanguageFromPackName(language));
+}
+
+DialoguePackResult LoadDialoguePackForLanguage(const std::string& configDir, Language language,
+                                               PhraseBook* out) {
+    std::string path;
+    if (configDir.empty()) {
+        path = "dialogues/" + DialoguePackFileNameForLanguage(language);
+    } else {
+        std::filesystem::path dir(configDir);
+        dir /= "dialogues";
+        dir /= DialoguePackFileNameForLanguage(language);
+        path = dir.string();
+    }
+    return LoadDialoguePack(path, out, language);
 }
 
 }  // namespace ppet::agent

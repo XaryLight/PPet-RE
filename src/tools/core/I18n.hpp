@@ -128,6 +128,18 @@ struct Strings {
     std::string expressionAngry;
     std::string expressionSad;
     std::string expressionSurprised;
+
+    // 台词库（US-013）：控制台 dialogue 指令与语言切换重载的输出文案。
+    std::string dialogueTitle;           ///< 「台词库」
+    std::string dialogueSourceExternal;  ///< 「外部台词包：」
+    std::string dialogueSourceBuiltin;   ///< 「内置台词库」
+    std::string dialogueCountSuffix;     ///< 条数后缀（「 条」/「 phrases」）
+    std::string dialogueLangZh;          ///< 「中文」
+    std::string dialogueLangEn;          ///< 「英文」
+    std::string dialogueUsage;           ///< 「用法」
+    std::string dialogueUnknownState;    ///< 「未知状态」
+    std::string dialogueAdded;           ///< 「已追加台词：」
+    std::string dialogueAddFailed;       ///< 「追加失败：文本为空」
 };
 
 /// 按语言取文案。

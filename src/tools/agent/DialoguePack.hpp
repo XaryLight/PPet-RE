@@ -68,21 +68,39 @@ std::string DialoguePackFileName(const std::string& language);
 /// 按应用语言枚举选择台词包文件名（Chinese -> zh-CN.json，English -> en-US.json）。
 std::string DialoguePackFileNameForLanguage(Language language);
 
+/// 台词包语言代码 -> 应用语言枚举（US-013）。
+/// 以 "en" 开头（忽略大小写）视为英文，其余（含空串）一律视为中文，
+/// 保证「包名不认识」时回落到与默认界面一致的中文库，而不是随机一种语言。
+Language LanguageFromPackName(const std::string& language);
+
+/// 按语言取内置台词库（Chinese -> DefaultPhraseBook，English -> DefaultPhraseBookEn）。
+PhraseBook DefaultPhraseBookForLanguage(Language language);
+
+/// 状态名（"idle"/"thinking"/... 共 7 档）-> 枚举。
+/// 不在白名单内返回 false 且不修改 out（调用方据此跳过并计数）。
+bool AgentStateFromName(const std::string& name, AgentStateKind* out);
+
 /// 解析台词包 JSON 文本，写入 out（追加，不清空既有内容）。
 ///
 /// 纯逻辑：不碰文件 IO / Qt / GL，可脱离后端单测。
 /// JSON 语法错误或根结构不对时返回 usedExternal=false 且不修改 out。
 DialoguePackResult ParseDialoguePack(const std::string& jsonText, PhraseBook* out);
 
-/// 从文件加载台词包；失败时降级到 DefaultPhraseBook() 覆盖 out。
+/// 从文件加载台词包；失败时降级到 fallback 对应语言的内置库并覆盖 out。
 ///
 /// 文件缺失 / 读取失败 / JSON 错误都走降级路径，reason 里写明原因，
 /// 调用方据此打一行日志（或写进 --doctor 报告）。
-DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out);
+/// @param fallback 降级时使用的内置库语言（默认中文，保持 US-012 行为）。
+DialoguePackResult LoadDialoguePack(const std::string& path, PhraseBook* out,
+                                    Language fallback = Language::Chinese);
 
-/// 便捷入口：按语言从 <configDir>/dialogues/ 加载。
-/// 外部包不存在时降级到对应语言的内置库（英文见 DefaultPhraseBookEn，US-013）。
+/// 便捷入口：按语言代码从 <configDir>/dialogues/ 加载。
+/// 外部包不存在时降级到对应语言的内置库（语言由 LanguageFromPackName 推断）。
 DialoguePackResult LoadDialoguePackForLanguage(const std::string& configDir,
                                                const std::string& language, PhraseBook* out);
+
+/// 便捷入口：按应用语言枚举从 <configDir>/dialogues/ 加载（US-013）。
+DialoguePackResult LoadDialoguePackForLanguage(const std::string& configDir, Language language,
+                                               PhraseBook* out);
 
 }  // namespace ppet::agent

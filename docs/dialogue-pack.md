@@ -1,4 +1,4 @@
-# 外部台词包（US-012）
+# 外部台词包与多语言台词库（US-012 / US-013）
 
 让桌宠说你想让它说的话——不改代码、不重新编译，只改一个 JSON 文件。
 
@@ -12,7 +12,38 @@
 - 英文界面：`en-US.json`
 
 配置目录与 `config.json` 同级（Windows 通常是 `%APPDATA%/PPet`，Linux 是 `~/.config/PPet`）。
-目录 `dialogues/` 需要自己创建；文件不存在时桌宠沿用内置的 25 条台词，不报错。
+目录 `dialogues/` 需要自己创建；文件不存在时桌宠沿用**当前语言**的内置台词库，不报错。
+
+## 内置台词库（US-013）
+
+| 语言 | 入口 | 条数 | 约束 |
+| --- | --- | --- | --- |
+| 中文 | `DefaultPhraseBook()` | 25 条 | 7 档各 ≥ 3 句 |
+| 英文 | `DefaultPhraseBookEn()` | 26 条 | 7 档各 ≥ 3 句；每句 ≤ 24 字符（气泡字数上限，超过会被截成「…」） |
+
+按语言取用：`agent::DefaultPhraseBookForLanguage(Language)`。
+
+### 语言切换会重建台词库
+
+`App::RefreshLanguageIfNeeded()` 在界面语言变化时，除了刷新界面文案，还会调用
+`App::ReloadDialoguePack()` 重建台词库：
+
+1. 优先读 `<配置目录>/dialogues/<新语言>.json`；
+2. 包缺失 / 损坏 → 回落到**新语言对应的内置库**（英文界面回落英文库，不再说中文）。
+
+启动（`reason="startup"`）、语言切换（`"language"`）、控制台 `dialogue reload`（`"console"`）
+共用同一条加载路径，避免三处逻辑漂移。
+
+## 控制台指令（US-013）
+
+| 指令 | 作用 |
+| --- | --- |
+| `dialogue reload` | 重新加载台词包（外部包优先，缺失回落对应语言内置库），并打印结果摘要 |
+| `dialogue list [state]` | 列出当前台词库；带 `state` 时只列该档，未知 `state` 报错并给出白名单 |
+| `dialogue add <state> <text>` | 运行期追加一句台词（**仅本次运行有效，不写文件**）；文本保留原始空格 |
+
+`dialogue add` 的文本走与台词包同一套容错：非法 UTF-8 净化、超长按码点截断到 60 字；
+空文本直接拒绝。要永久生效请写进 `<配置目录>/dialogues/<语言>.json`。
 
 ## 格式
 
@@ -78,11 +109,20 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/tools/agent/DialoguePack.{hpp,cpp}` | 解析、白名单校验、上限截断、降级；不碰 Qt / GL |
+| `src/tools/agent/DialogueSystem.hpp` | `PhraseBook` + 内置中文库 `DefaultPhraseBook()` / 英文库 `DefaultPhraseBookEn()` |
+| `src/tools/agent/DialoguePack.{hpp,cpp}` | 解析、白名单校验（`AgentStateFromName`）、上限截断、按语言降级；不碰 Qt / GL |
 | `src/tools/core/Utf8.hpp` | UTF-8 净化 / 码点计数 / 按码点截断（与 Config 落盘共用，缺陷 2.1.5） |
-| `src/tools/app/DialogueDirector` | 持有 `PhraseBook`，外部包通过 `SetPhraseBook` 覆盖内置库 |
+| `src/tools/app/DialogueDirector` | 持有 `PhraseBook`，`SetPhraseBook` 覆盖内置库、`AddPhrase` 运行期追加 |
+| `src/tools/app/App.cpp` | `ReloadDialoguePack()`：启动 / 语言切换 / 控制台重载共用 |
+| `src/tools/app/AppConsole.cpp` | `dialogue reload` / `list` / `add` 三个指令 |
 | `src/tools/core/Doctor.cpp` | `--doctor` 的台词包检查项 |
 
-单测：`dialogue_pack_unit`（66 断言）覆盖正常解析、未知 state / 无效条目、全部无效降级、
-坏 JSON / 根结构错误、单条超长截断、总条数上限、非法 UTF-8、文件名安全（含路径穿越）、
-文件加载与降级、中文路径。
+单测：
+
+- `dialogue_pack_unit`（66 断言）覆盖正常解析、未知 state / 无效条目、全部无效降级、
+  坏 JSON / 根结构错误、单条超长截断、总条数上限、非法 UTF-8、文件名安全（含路径穿越）、
+  文件加载与降级、中文路径。
+- `dialogue_language_unit`（325 断言，US-013）覆盖英文库结构（7 档各 ≥ 3 句、合计 ≥ 25、
+  纯 ASCII、不超气泡字数上限）、语言代码映射、状态名白名单往返与拒绝、按语言降级、
+  **英文界面下说出的台词不含中文**（切回中文必须恢复中文）、`AddPhrase` 容错、
+  `dialogue add` 的分词契约。

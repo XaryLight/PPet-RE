@@ -42,6 +42,13 @@ public:
     void SetPhraseBook(agent::PhraseBook book) { phraseBook_ = std::move(book); }
     const agent::PhraseBook& PhraseBookRef() const { return phraseBook_; }
 
+    /// 运行期向当前台词库追加一句（US-013：控制台 `dialogue add` 用，不落盘）。
+    ///
+    /// 与外部台词包同一套容错：非法 UTF-8 净化、超长按码点截断到
+    /// kDialoguePackMaxCodePoints。空文本返回 false（不写入）。
+    /// @return 是否成功写入。
+    bool AddPhrase(const std::string& text, agent::AgentStateKind kind);
+
     /// 最近一次主动台词情绪（口型用）。
     agent::AgentStateKind Emotion() const { return lastSpeechKind_; }
 
