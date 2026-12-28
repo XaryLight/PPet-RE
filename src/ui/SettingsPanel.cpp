@@ -55,6 +55,7 @@ struct SettingsPanel::Impl {
     QTabWidget* tabs = nullptr;
 
     // 模型
+    QGroupBox* listGroup = nullptr;
     QListWidget* modelList = nullptr;
     QPushButton* importBtn = nullptr;
     QPushButton* batchImportBtn = nullptr;
@@ -66,6 +67,8 @@ struct SettingsPanel::Impl {
     QLabel* onlineHintLabel = nullptr;
 
     // 渲染与追踪
+    QGroupBox* renderGroup = nullptr;
+    QGroupBox* trackingGroup = nullptr;
     QLabel* renderSizeLabel = nullptr;
     QSlider* renderScaleSlider = nullptr;
     QLabel* renderScaleValue = nullptr;
@@ -79,14 +82,17 @@ struct SettingsPanel::Impl {
     QLabel* trackingHint = nullptr;
 
     // 窗口
+    QGroupBox* windowGroup = nullptr;
     QCheckBox* alwaysOnTopChk = nullptr;
     QCheckBox* ignoreMouseChk = nullptr;
     QCheckBox* showToolChk = nullptr;
 
     // 语言
+    QGroupBox* langGroup = nullptr;
     QComboBox* langCombo = nullptr;
 
     // 关于
+    QGroupBox* aboutGroup = nullptr;
     QTextEdit* aboutEdit = nullptr;
     QPushButton* clearBtn = nullptr;
 
@@ -112,7 +118,7 @@ bool SettingsPanel::Initialize(std::string& error) {
     }
 
     auto* dialog = new QDialog(nullptr);
-    dialog->setWindowTitle("PPet 设置");
+    dialog->setWindowTitle(strings ? ToQString(strings->settingsTitle) : "PPet 设置");
     dialog->setMinimumSize(560, 460);
     dialog->resize(720, 560);
     // 关闭设置窗口不应退出整个程序（主窗口是 GLFW 窗口，不在 Qt 的管理范围内）。
@@ -145,6 +151,7 @@ void SettingsPanel::BuildUi() {
         auto* layout = new QVBoxLayout(page);
 
         auto* listGroup = new QGroupBox("模型列表", page);
+        impl_->listGroup = listGroup;
         auto* listLayout = new QVBoxLayout(listGroup);
         auto* modelList = new QListWidget(listGroup);
         impl_->modelList = modelList;
@@ -200,6 +207,7 @@ void SettingsPanel::BuildUi() {
         auto* layout = new QVBoxLayout(page);
 
         auto* renderGroup = new QGroupBox("渲染大小", page);
+        impl_->renderGroup = renderGroup;
         auto* renderLayout = new QVBoxLayout(renderGroup);
         auto* renderSizeLabel = new QLabel("渲染大小", renderGroup);
         impl_->renderSizeLabel = renderSizeLabel;
@@ -217,6 +225,7 @@ void SettingsPanel::BuildUi() {
         layout->addWidget(renderGroup);
 
         auto* trackingGroup = new QGroupBox("全屏追踪", page);
+        impl_->trackingGroup = trackingGroup;
         auto* trackingLayout = new QVBoxLayout(trackingGroup);
         auto* fullscreenChk = new QCheckBox("全屏追踪", trackingGroup);
         impl_->fullscreenChk = fullscreenChk;
@@ -266,6 +275,7 @@ void SettingsPanel::BuildUi() {
         auto* page = new QWidget(tabs);
         auto* layout = new QVBoxLayout(page);
         auto* windowGroup = new QGroupBox("窗口", page);
+        impl_->windowGroup = windowGroup;
         auto* windowLayout = new QVBoxLayout(windowGroup);
         impl_->alwaysOnTopChk = new QCheckBox("窗口置顶", windowGroup);
         impl_->ignoreMouseChk = new QCheckBox("忽略鼠标点击", windowGroup);
@@ -283,6 +293,7 @@ void SettingsPanel::BuildUi() {
         auto* page = new QWidget(tabs);
         auto* layout = new QVBoxLayout(page);
         auto* langGroup = new QGroupBox("语言", page);
+        impl_->langGroup = langGroup;
         auto* langLayout = new QHBoxLayout(langGroup);
         auto* langCombo = new QComboBox(langGroup);
         langCombo->addItem("简体中文");
@@ -300,6 +311,7 @@ void SettingsPanel::BuildUi() {
         auto* page = new QWidget(tabs);
         auto* layout = new QVBoxLayout(page);
         auto* aboutGroup = new QGroupBox("关于", page);
+        impl_->aboutGroup = aboutGroup;
         auto* aboutLayout = new QVBoxLayout(aboutGroup);
         auto* aboutEdit = new QTextEdit(aboutGroup);
         aboutEdit->setReadOnly(true);
@@ -475,6 +487,14 @@ void SettingsPanel::Refresh() {
     impl_->tabs->setTabText(kTabWindow, ToQString(s.windowSection));
     impl_->tabs->setTabText(kTabLang, ToQString(s.language));
     impl_->tabs->setTabText(kTabAbout, ToQString(s.about));
+
+    // 分组框标题（此前 BuildUi 硬编码中文，未随语言切换）。
+    impl_->listGroup->setTitle(ToQString(s.modelList));
+    impl_->renderGroup->setTitle(ToQString(s.renderSize));
+    impl_->trackingGroup->setTitle(ToQString(s.fullscreenTracking));
+    impl_->windowGroup->setTitle(ToQString(s.windowSection));
+    impl_->langGroup->setTitle(ToQString(s.language));
+    impl_->aboutGroup->setTitle(ToQString(s.about));
 
     impl_->importBtn->setText(ToQString(s.importModel));
     impl_->batchImportBtn->setText(ToQString(s.batchImportModel));

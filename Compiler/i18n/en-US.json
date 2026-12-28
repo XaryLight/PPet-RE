@@ -85,6 +85,7 @@
   "errLogHint": "Log: ",
   "errCopy": "Copy Details",
   "errCopied": "Copied",
+  "errPathLabel": "File: ",
   "sayPhrase": "Say a line",
   "expressionMenu": "Expressions",
   "bubble": "Speech bubble",

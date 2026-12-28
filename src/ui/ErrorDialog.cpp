@@ -67,7 +67,7 @@ QWidget* BuildModelErrorDialog(const ModelLoadError& error, const Strings& strin
     root->addWidget(summary);
 
     if (!error.path.empty()) {
-        auto* path = new QLabel(Escape("文件：" + error.path), dialog);
+        auto* path = new QLabel(Escape(strings.errPathLabel + error.path), dialog);
         path->setObjectName("ppetErrorPath");
         path->setWordWrap(true);
         path->setTextInteractionFlags(Qt::TextSelectableByMouse);

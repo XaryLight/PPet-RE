@@ -106,6 +106,7 @@ struct Strings {
     std::string errLogHint;
     std::string errCopy;
     std::string errCopied;
+    std::string errPathLabel;   ///< 错误弹窗「文件：」标签（含冒号）
 
     // 表情与语言功能（参考 VRM-VPet 的表情管理 / FULASKA 的 phrases+bubble+mouth）
     std::string sayPhrase;        ///< 托盘「说一句」
