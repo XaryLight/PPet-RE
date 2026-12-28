@@ -158,6 +158,24 @@ void TestFrameCanvasFilter() {
     Check(Near(b.Frame().Aspect(), 0.776f, 0.01f), "宽高比回归角色本体 0.776（不再是 1.126）");
     Check(Near(b.Frame().CenterX(), -0.385f, 0.01f) && Near(b.Frame().CenterY(), -0.715f, 0.01f),
           "内容中心由角色决定（居中 fit）");
+
+    // xixuegui_4 回归：屏幕特效层部分越界（延伸到 x≈20.58、y≈13.86，画布只有
+    // ±8.65 × ±9.61），顶点被裁剪到画布边界，内容帧不再被撑到 27.8×22.3、
+    // 中心也不再偏到 (6.7, 2.7)。
+    const float canvasHalfW2 = 8.65f, canvasHalfH2 = 9.61f;
+    const float body[] = {-5.0f, -5.0f, 5.0f, -5.0f, 5.0f, 5.0f, -5.0f, 5.0f};
+    const float effect[] = {2.63f, -1.37f, 20.58f, -1.37f, 20.58f, 13.48f, 2.63f, 13.48f};
+    ContentFrameBuilder xb;
+    xb.AddDrawableWithinCanvas(body, 4, true, canvasHalfW2, canvasHalfH2);
+    xb.AddDrawableWithinCanvas(effect, 4, true, canvasHalfW2, canvasHalfH2);
+    Check(xb.Frame().maxX <= canvasHalfW2 + 1e-4f, "部分越界特效 x 被裁剪到画布边界");
+    Check(xb.Frame().maxY <= canvasHalfH2 + 1e-4f, "部分越界特效 y 被裁剪到画布边界");
+    Check(xb.Frame().maxX == 8.65f, "特效画布内部分保留到右边界 8.65");
+    Check(xb.Frame().maxY == 9.61f, "特效画布内部分保留到上边界 9.61");
+    Check(Near(xb.Frame().Aspect(), 0.934f, 0.05f),
+          "裁剪后宽高比回归本体附近（约 0.93，而非被撑成 1.25）");
+    Check(Near(xb.Frame().CenterX(), 1.825f, 0.05f) && Near(xb.Frame().CenterY(), 2.305f, 0.05f),
+          "内容中心由「本体 + 特效画布内部分」决定，不再偏到 (6.7, 2.7)");
 }
 
 /// Q3 回归：默认姿势里隐藏的部件（备用身体 / 全屏特效黑幕）绝不能计入

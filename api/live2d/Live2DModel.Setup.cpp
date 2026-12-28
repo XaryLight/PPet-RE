@@ -274,10 +274,11 @@ void Live2DModel::ComputeContentFrame() {
     // 无 GL 上下文时 LoadTextures() 会推迟上传，textures 为空会误判。
     const int textureCount = std::max(
         1, static_cast<int>(impl_->manifest.texturePaths.size()));
-    // 画布矩形（模型单位，以原点为中心）：用于排除完全在画布外的屏幕特效层。
-    // nengdai_2 的黑边 ArtMesh91/97/98/99 位于 ±49..±51 单位处，而画布只有
-    // 25.0 × 28.66 单位（±12.5 × ±14.33）；它们 opacity=1、visible=1，仅凭
-    // 不透明度判断无法排除，会把包围盒撑到 99×88，contain fit 把角色缩到 1/4。
+    // 画布矩形（模型单位，以原点为中心）：用于裁剪屏幕特效层。
+    //   - nengdai_2 的黑边 ArtMesh91/97/98/99 完全在画布外，被整体排除；
+    //   - xixuegui_4 的特效 ArtMesh235/236/237 部分越界（延伸到 x≈20、y≈14，
+    //     画布仅 ±8.65 × ±9.61），顶点被 clamp 到画布边界后再计入，避免内容帧
+    //     被撑到 27.8×22.3（aspect 1.25）且中心偏移到 (6.7, 2.7)。
     const float ppu = impl_->canvas.pixelsPerUnit > 0.0f ? impl_->canvas.pixelsPerUnit : 1.0f;
     const float canvasHalfW = impl_->canvas.sizeInPixels.x / ppu * 0.5f;
     const float canvasHalfH = impl_->canvas.sizeInPixels.y / ppu * 0.5f;

@@ -78,30 +78,53 @@ public:
         }
     }
 
-    /// 同 AddDrawable；另外跳过与画布矩形完全不相交的 drawable（画布外的屏幕
-    /// 黑边/特效层，如 nengdai_2 的 ArtMesh91/97/98/99）。
+    /// 同 AddDrawable；另外按画布矩形做「裁剪」：
+    ///   - 与画布完全不相交的 drawable（如 nengdai_2 的画布外黑边）整体排除；
+    ///   - 与画布相交但部分越界的 drawable（如 xixuegui_4 的屏幕特效层），
+    ///     顶点会被 clamp 到画布边界后再累加 —— 画布外没有有效像素，不把它们
+    ///     的越界部分算进内容帧，避免内容帧被撑大 / 偏心。
     void AddDrawableWithinCanvas(const float* positions, int vertexCount, bool include,
                                  float canvasHalfWidth, float canvasHalfHeight) {
         if (!include || !positions || vertexCount <= 0) return;
-        if (canvasHalfWidth > 0.0f && canvasHalfHeight > 0.0f) {
-            float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
-            bool any = false;
-            for (int i = 0; i < vertexCount; ++i) {
-                const float x = positions[static_cast<std::size_t>(i) * 2 + 0];
-                const float y = positions[static_cast<std::size_t>(i) * 2 + 1];
-                if (!std::isfinite(x) || !std::isfinite(y)) continue;
-                minX = std::min(minX, x); maxX = std::max(maxX, x);
-                minY = std::min(minY, y); maxY = std::max(maxY, y);
-                any = true;
-            }
-            if (!any) return;
-            if (!FrameIntersectsCanvas(minX, maxX, minY, maxY, canvasHalfWidth,
-                                       canvasHalfHeight)) {
-                return;
+        if (!(canvasHalfWidth > 0.0f) || !(canvasHalfHeight > 0.0f)) {
+            AddDrawable(positions, vertexCount, true);
+            return;
+        }
+
+        float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f;
+        bool any = false;
+        for (int i = 0; i < vertexCount; ++i) {
+            const float x = positions[static_cast<std::size_t>(i) * 2 + 0];
+            const float y = positions[static_cast<std::size_t>(i) * 2 + 1];
+            if (!std::isfinite(x) || !std::isfinite(y)) continue;
+            minX = std::min(minX, x); maxX = std::max(maxX, x);
+            minY = std::min(minY, y); maxY = std::max(maxY, y);
+            any = true;
+        }
+        if (!any) return;
+        // 完全在画布外：整体排除（黑边 / 边框特效）。
+        if (!FrameIntersectsCanvas(minX, maxX, minY, maxY, canvasHalfWidth,
+                                   canvasHalfHeight)) {
+            return;
+        }
+        // 与画布相交：逐顶点 clamp 到画布边界后累加。
+        for (int i = 0; i < vertexCount; ++i) {
+            const float x = positions[static_cast<std::size_t>(i) * 2 + 0];
+            const float y = positions[static_cast<std::size_t>(i) * 2 + 1];
+            if (!std::isfinite(x) || !std::isfinite(y)) continue;
+            const float cx = std::clamp(x, -canvasHalfWidth, canvasHalfWidth);
+            const float cy = std::clamp(y, -canvasHalfHeight, canvasHalfHeight);
+            if (!frame_.valid) {
+                frame_.minX = frame_.maxX = cx;
+                frame_.minY = frame_.maxY = cy;
+                frame_.valid = true;
+            } else {
+                frame_.minX = std::min(frame_.minX, cx);
+                frame_.maxX = std::max(frame_.maxX, cx);
+                frame_.minY = std::min(frame_.minY, cy);
+                frame_.maxY = std::max(frame_.maxY, cy);
             }
         }
-        // 非有限值由 AddDrawable 内部再次过滤。
-        AddDrawable(positions, vertexCount, include);
     }
 
     const ContentFrame& Frame() const { return frame_; }
