@@ -38,6 +38,9 @@ struct Material {
     int toonRampTex = -1;   ///< PMX 卡通渐变贴图 / VRM shade texture
     int sphereTex = -1;     ///< PMX 球面映射贴图
     int normalTex = -1;
+    int matcapTex = -1;     ///< VRM MToon MatCap（球面高光贴图）
+    int rimTex = -1;        ///< VRM MToon 边缘光贴图（一维渐变，按边缘光系数查表）
+    Vec3 matcapColor{1.0f, 1.0f, 1.0f};  ///< MatCap 颜色因子
 
     bool useToon = true;
     bool unlit = false;     ///< KHR_materials_unlit

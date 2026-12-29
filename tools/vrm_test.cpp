@@ -292,8 +292,13 @@ void TestVrmToSkinnedMesh() {
         CHECK(head.baseColorTex >= 0);
         // MToon 的 shadeMultiplyTexture 映射为 toonRampTex
         CHECK(head.toonRampTex >= 0);
-        // MToon 的 rimMultiplyTexture 映射为 sphereTex
-        CHECK(head.sphereTex >= 0);
+        // MToon 的 rimMultiplyTexture 映射为 rimTex（一维渐变，不再是 sphereTex 球面映射）
+        CHECK(head.rimTex >= 0);
+        // MToon 的 matcapTexture（球面高光）映射为 matcapTex，并带颜色因子
+        CHECK(head.matcapTex >= 0);
+        CHECK(Near(head.matcapColor.x, 0.5f));
+        CHECK(Near(head.matcapColor.y, 0.6f));
+        CHECK(Near(head.matcapColor.z, 0.7f));
         CHECK(Near(head.rimLightingMix, 1.0f));
     }
 

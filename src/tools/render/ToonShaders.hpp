@@ -103,12 +103,17 @@ uniform int uUnlit;
 uniform int uHasBaseTex;
 uniform int uHasToonRamp;
 uniform int uHasSphereTex;
+uniform int uHasMatcap;
+uniform int uHasRimTex;
 uniform int uAlphaTest;     ///< 1 = MASK 模式，按 alphaCutoff 丢弃片元
 uniform float uAlphaCutoff; ///< MASK 模式的 alpha 阈值
+uniform vec3 uMatcapColor;  ///< MatCap 颜色因子
 
 uniform sampler2D uBaseColorTex;   // 单元 0
 uniform sampler2D uToonRampTex;    // 单元 1
 uniform sampler2D uSphereTex;      // 单元 2
+uniform sampler2D uMatcapTex;      // 单元 3（VRM MToon MatCap 球面高光）
+uniform sampler2D uRimTex;         // 单元 4（VRM MToon 边缘光一维渐变）
 
 out vec4 fragColor;
 
@@ -186,8 +191,23 @@ void main() {
         }
 
         // 边缘光：正面接近 1，掠射角接近 0，用菲涅耳项做衰减。
+        // MToon 的 rim 贴图是一维渐变，横轴 = 边缘光系数（越掠射越靠右），
+        // 不是球面映射——此前误把 rim 贴图按球面坐标采样，导致边缘光颜色错乱。
         float rim = pow(1.0 - max(dot(N, V), 0.0), max(uRimFresnelPower, 0.001));
-        color += uRimColor * rim * uRimLightingMix;
+        vec3 rimColor = uRimColor;
+        if (uHasRimTex == 1) {
+            rimColor *= texture(uRimTex, vec2(clamp(rim, 0.0, 1.0), 0.5)).rgb;
+        }
+        color += rimColor * rim * uRimLightingMix;
+
+        // MatCap（球面高光）：把反射向量映射到球面贴图坐标，叠加到受光结果。
+        // 用于 VRM 的金属 / 眼睛 / 皮肤高光（VRM 1.0 matcapTexture / 0.x _SphereAdd）。
+        if (uHasMatcap == 1) {
+            vec3 R = reflect(-V, N);
+            float m = 2.0 * sqrt(R.x * R.x + R.y * R.y + (R.z + 1.0) * (R.z + 1.0));
+            vec2 matcapUv = R.xy / max(m, 1e-4) * 0.5 + 0.5;
+            color += texture(uMatcapTex, matcapUv).rgb * uMatcapColor;
+        }
 
         // toon 高光：把连续高光切成阶梯，保留卡通的硬边。
         vec3 H = normalize(L + V);

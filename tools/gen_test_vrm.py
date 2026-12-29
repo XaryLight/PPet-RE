@@ -400,6 +400,8 @@ def build_vrm10():
                         "rimColorFactor": [0.8, 0.8, 0.8, 1.0],
                         "rimMultiplyTexture": {"index": 0},
                         "rimLightingMixFactor": 1.0,
+                        "matcapTexture": {"index": 0},
+                        "matcapFactor": [0.5, 0.6, 0.7, 1.0],
                     }
                 },
             },

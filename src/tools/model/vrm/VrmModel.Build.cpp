@@ -661,7 +661,9 @@ void VrmModel::BuildMaterials() {
         //   baseColorTex <- 基础色贴图
         //   toonRampTex  <- MToon 的阴影色贴图（shadeMultiply / shadeColor）
         //   normalTex    <- 法线贴图
-        //   sphereTex    <- MToon 的边缘光贴图（rimMultiply / rimColor）
+        //   rimTex       <- MToon 的边缘光贴图（rimMultiply / rimColor，一维渐变）
+        //   matcapTex    <- MToon 的 MatCap 球面高光贴图（VRM 1.0 matcapTexture /
+        //                   VRM 0.x _SphereAdd）
         mat.baseColorTex = textureIndexOf(src.baseColorTexture);
         mat.normalTex = textureIndexOf(src.normalTexture);
         if (src.hasMtoon) {
@@ -670,7 +672,9 @@ void VrmModel::BuildMaterials() {
             mat.toonRampTex = textureIndexOf(shade);
             const int rim = src.rimMultiplyTexture >= 0 ? src.rimMultiplyTexture
                                                         : src.rimColorTexture;
-            mat.sphereTex = textureIndexOf(rim);
+            mat.rimTex = textureIndexOf(rim);
+            mat.matcapTex = textureIndexOf(src.matcapTexture);
+            mat.matcapColor = src.matcapFactor;
         }
 
         if (mat.outlineWidth > 0.0f) hasOutline_ = true;

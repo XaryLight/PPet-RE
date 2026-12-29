@@ -653,6 +653,13 @@ static void ApplyVrm0MaterialProperties(const nlohmann::json& root,
         int idx = -1;
         if (JsonToInt(*rimIt, idx)) mat.rimMultiplyTexture = idx;
     }
+    // VRM 0.x 的 MatCap（球面高光）贴图：MToon 的 _SphereAdd。
+    // 与 VRM 1.0 的 matcapTexture 同义，统一存到 matcapTexture。
+    const auto sphereIt = textures.find("_SphereAdd");
+    if (sphereIt != textures.end()) {
+        int idx = -1;
+        if (JsonToInt(*sphereIt, idx)) mat.matcapTexture = idx;
+    }
 }
 
 /// 解析 materials（含 VRMC_materials_mtoon / VRM 0.x materialProperties）。
@@ -718,6 +725,9 @@ mat.rimColorTexture = GetTextureRef(*mtoon, "rimColorTexture");
                 mat.shadingToonyFactor = GetFloatOr(*mtoon, "shadingToonyFactor", 0.9f);
                 mat.parametricRimFresnelPowerFactor =
                     GetFloatOr(*mtoon, "parametricRimFresnelPowerFactor", 5.0f);
+                // MatCap（球面高光贴图）：VRM 1.0 MToon 的 matcapTexture 与颜色因子。
+                mat.matcapTexture = GetTextureRef(*mtoon, "matcapTexture");
+                GetVec3(*mtoon, "matcapFactor", mat.matcapFactor);
             }
         }
         // VRM 0.x 兜底：VRM 1.0 的 VRMC_materials_mtoon 没命中时，

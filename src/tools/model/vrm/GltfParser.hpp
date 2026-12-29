@@ -196,6 +196,10 @@ struct GltfMaterial {
     Vec3 rimColorFactor{0.0f, 0.0f, 0.0f};
     int rimMultiplyTexture = -1;
     int rimColorTexture = -1;
+    /// MatCap（球面高光）贴图：VRM 1.0 的 matcapTexture / VRM 0.x 的 _SphereAdd。
+    /// 用于金属、眼睛、皮肤的高光，是动漫质感的关键。
+    int matcapTexture = -1;
+    Vec3 matcapFactor{1.0f, 1.0f, 1.0f};
     /// 边缘光与光照的混合比例（MToon 的 rimLightingMixFactor）。
     float rimLightingMixFactor = 0.0f;
     /// 描边宽度模式："none" / "worldCoordinates" / "screenCoordinates"。

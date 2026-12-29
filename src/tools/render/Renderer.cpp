@@ -917,9 +917,14 @@ void SkinnedMeshRenderer::ApplyMaterial(const Material& material) {
     const bool hasBase = BindTexture(material.baseColorTex, 0);
     const bool hasRamp = BindTexture(material.toonRampTex, 1);
     const bool hasSphere = BindTexture(material.sphereTex, 2);
+    const bool hasMatcap = BindTexture(material.matcapTex, 3);
+    const bool hasRim = BindTexture(material.rimTex, 4);
     shader_->SetInt("uHasBaseTex", hasBase ? 1 : 0);
     shader_->SetInt("uHasToonRamp", hasRamp ? 1 : 0);
     shader_->SetInt("uHasSphereTex", hasSphere ? 1 : 0);
+    shader_->SetInt("uHasMatcap", hasMatcap ? 1 : 0);
+    shader_->SetInt("uHasRimTex", hasRim ? 1 : 0);
+    shader_->SetVec3("uMatcapColor", SrgbToLinear(material.matcapColor));
 
     // alphaTest（MASK 模式）：VRM 头发/睫毛/裙边的镂空贴图需要丢弃低 alpha 片元。
     // 旧实现没有这个 uniform，MASK 材质被当成普通不透明，镂空处渲染成实心块。
