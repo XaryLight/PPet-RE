@@ -621,6 +621,11 @@ static void ApplyVrm0MaterialProperties(const nlohmann::json& root,
     mat.rimLightingMixFactor = GetFloatOr(floats, "_RimLightingMix", mat.rimLightingMixFactor);
     mat.parametricRimFresnelPowerFactor =
         GetFloatOr(floats, "_RimFresnelPower", mat.parametricRimFresnelPowerFactor);
+    mat.parametricRimLiftFactor = GetFloatOr(floats, "_RimLift", mat.parametricRimLiftFactor);
+    mat.lightColorAttenuation =
+        GetFloatOr(floats, "_LightColorAttenuation", mat.lightColorAttenuation);
+    mat.indirectLightIntensity =
+        GetFloatOr(floats, "_IndirectLightIntensity", mat.indirectLightIntensity);
 
     // 描边：VRM 0.x 用 _OutlineWidthMode 数值（1=world, 2=screen），
     // keywordMap.MTOON_OUTLINE_WIDTH_WORLD 也是标志；这里按数值映射。
@@ -725,6 +730,8 @@ mat.rimColorTexture = GetTextureRef(*mtoon, "rimColorTexture");
                 mat.shadingToonyFactor = GetFloatOr(*mtoon, "shadingToonyFactor", 0.9f);
                 mat.parametricRimFresnelPowerFactor =
                     GetFloatOr(*mtoon, "parametricRimFresnelPowerFactor", 5.0f);
+                mat.parametricRimLiftFactor =
+                    GetFloatOr(*mtoon, "parametricRimLiftFactor", 0.0f);
                 // MatCap（球面高光贴图）：VRM 1.0 MToon 的 matcapTexture 与颜色因子。
                 mat.matcapTexture = GetTextureRef(*mtoon, "matcapTexture");
                 GetVec3(*mtoon, "matcapFactor", mat.matcapFactor);

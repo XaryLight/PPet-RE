@@ -376,6 +376,8 @@ def build_vrm10():
                         "rimColorFactor": [0.5, 0.5, 0.5, 1.0],
                         "rimLightingMixFactor": 0.4,
                         "parametricRimFresnelPowerFactor": 5.0,
+                        "parametricRimLiftFactor": 0.25,
+                        "lightColorAttenuation": 0.4,
                         "shadingShiftFactor": 0.1,
                         "shadingToonyFactor": 0.8,
                         "outlineWidthMode": "worldCoordinates",

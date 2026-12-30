@@ -280,6 +280,10 @@ void TestVrmToSkinnedMesh() {
         CHECK(Near(body.rimLightingMix, 0.4f));
         // parametricRimFresnelPowerFactor
         CHECK(Near(body.rimFresnelPower, 5.0f));
+        // MToon 官方着色路径标记 + rimLift / lightColorAttenuation
+        CHECK(body.mtoon);
+        CHECK(Near(body.rimLift, 0.25f));
+        CHECK(Near(body.lightColorAttenuation, 0.4f));
         // shadingShiftFactor / shadingToonyFactor
         CHECK(Near(body.shadeShift, 0.1f));
         CHECK(Near(body.shadeToony, 0.8f));

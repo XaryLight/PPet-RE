@@ -108,16 +108,19 @@ uniform int uHasRimTex;
 uniform int uAlphaTest;     ///< 1 = MASK 模式，按 alphaCutoff 丢弃片元
 uniform float uAlphaCutoff; ///< MASK 模式的 alpha 阈值
 uniform vec3 uMatcapColor;  ///< MatCap 颜色因子
+uniform int uMtoon;         ///< 1 = VRM MToon 官方着色路径（对齐 UniVRM VRM/MToon）
+uniform float uRimLift;     ///< MToon 边缘光菲涅耳抬升（_RimLift / parametricRimLiftFactor）
+uniform float uLightColorAttenuation; ///< MToon 光照颜色去饱和（_LightColorAttenuation）
 
 uniform sampler2D uBaseColorTex;   // 单元 0
 uniform sampler2D uToonRampTex;    // 单元 1
 uniform sampler2D uSphereTex;      // 单元 2
 uniform sampler2D uMatcapTex;      // 单元 3（VRM MToon MatCap 球面高光）
-uniform sampler2D uRimTex;         // 单元 4（VRM MToon 边缘光一维渐变）
+uniform sampler2D uRimTex;         // 单元 4（VRM MToon 边缘光贴图，按 UV 采样）
 
 out vec4 fragColor;
 
-const float kPi = 3.14159265358979;
+float kPi = 3.14159265358979;
 
 vec3 LinearToSrgb(vec3 c) {
     c = clamp(c, 0.0, 1.0);
@@ -148,7 +151,70 @@ void main() {
     if (uUnlit == 1) {
         // 自发光材质：不受光照影响。
         color = base.rgb;
+    } else if (uMtoon == 1) {
+        // ================= VRM / MToon 官方着色公式 =================
+        // 对齐 UniVRM 的 VRM/MToon（MToonCore.cginc；参考工程 TouhouDesktopPet
+        // 的 VRM 角色用的正是其提取出的 VRM/MToon 着色器）。与 PMX 的 toon
+        // 语义有本质区别：
+        //   - 阴影贴图(_ShadeTexture)与边缘光贴图(_RimTexture)都按 UV 采样；
+        //   - shading 阈值由 shadingShift / shadingToony 共同映射；
+        //   - matcap(_SphereAdd) 用视图空间法线投影采样；
+        //   - 直接光可做 LightColorAttenuation（向最大通道去饱和）。
+        vec2 uv = vec2(vUv.x, 1.0 - vUv.y);  // 模型 UV 左上原点 -> GL 纹理左下原点
+        float dotNL = dot(N, L);
+
+        // 光照强度阈值映射（官方：shift 与 toony 定义 [min,max] 阈值区间）。
+        // 本引擎没有 Unity 阴影贴图，lightAttenuation / shadingGrade 取 1，
+        // 于是 (dotNL*0.5+0.5)*2-1 化简为 dotNL。
+        float lightIntensity = dotNL;
+        float maxIntensityThreshold = mix(1.0, uShadeShift, uShadeToony);
+        float minIntensityThreshold = uShadeShift;
+        lightIntensity = clamp(
+            (lightIntensity - minIntensityThreshold) /
+                max(1e-4, maxIntensityThreshold - minIntensityThreshold),
+            0.0, 1.0);
+
+        // 基础色 / 阴影色：shade = _ShadeColor * _ShadeTexture(UV * mainTex)
+        vec3 shadeTex = uHasToonRamp == 1 ? texture(uToonRampTex, uv).rgb : vec3(1.0);
+        vec3 shadeAlbedo = uShadeColor * base.rgb * shadeTex;
+        vec3 litAlbedo = base.rgb;
+        vec3 albedo = mix(shadeAlbedo, litAlbedo, lightIntensity);
+
+        // 直接光颜色 + LightColorAttenuation（向最大通道去饱和）
+        vec3 lighting = vec3(uLightIntensity);
+        float maxChannel = max(lighting.r, max(lighting.g, lighting.b));
+        lighting = mix(lighting, vec3(maxChannel), uLightColorAttenuation);
+        vec3 col = albedo * lighting;
+
+        // 间接光（用 ambient 近似）；官方在加完间接光后用 lit 做上限 clamp。
+        col += uAmbient * litAlbedo;
+        col = min(col, litAlbedo);
+
+        // 边缘光（parametric rim）：_RimTexture 按 UV 采样，_RimLift 抬升 fresnel。
+        float rim = pow(clamp(1.0 - dot(N, V) + uRimLift, 0.0, 1.0),
+                              max(uRimFresnelPower, 1e-4));
+        vec3 rimTex = uHasRimTex == 1 ? texture(uRimTex, uv).rgb : vec3(1.0);
+        vec3 rimColor = rim * uRimColor * rimTex;
+        // RimLightingMix：static(1) 与直接光颜色之间混合。
+        vec3 rimLighting = mix(vec3(1.0), lighting, uRimLightingMix);
+        col += rimColor * rimLighting;
+
+        // MatCap (_SphereAdd / matcapTexture)：视图空间法线投影到球面贴图。
+        if (uHasMatcap == 1) {
+            vec3 worldView = normalize(V);
+            vec3 cameraUp = vec3(0.0, 1.0, 0.0);
+            vec3 viewUp = normalize(cameraUp - worldView * dot(worldView, cameraUp));
+            vec3 viewRight = normalize(cross(worldView, viewUp));
+            vec2 matcapUv = vec2(dot(viewRight, N), dot(viewUp, N)) * 0.5 + 0.5;
+            col += texture(uMatcapTex, matcapUv).rgb * uMatcapColor;
+        }
+
+        // 自发光
+        col += uEmissive;
+
+        color = col;
     } else {
+        // ================= PMX / 通用 toon 着色（保持原语义）=================
         float ndl = dot(N, L);
 
         // toon 阴影：把 N·L 平滑地切成「阴影 / 受光」两段，
@@ -156,17 +222,11 @@ void main() {
         float shade = smoothstep(uShadeShift - 0.1, uShadeShift + uShadeToony * 0.5, ndl);
 
         if (uHasToonRamp == 1) {
-            // toon 渐变贴图是一张「以受光程度为横轴」的一维渐变图：
-            //   PMX 的共享 toon 贴图、MToon 的 shadeMultiply / shadeColor 都如此，
-            //   左端是全阴影、右端是全受光。
-            // 所以横轴必须用 N·L（而不是模型 UV 的 x），
-            // 否则渐变会随模型表面的贴图坐标走，完全失去光照语义。
-            // 竖直方向取中间一行（v = 0.5），这类贴图通常只有一行有效内容。
+            // PMX 的 toon 渐变贴图是一张「以受光程度为横轴」的一维渐变图；
+            // 横轴用 N·L（不是模型 UV），竖直取中间一行。
             float rampU = clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
             vec3 ramp = texture(uToonRampTex, vec2(rampU, 0.5)).rgb;
             if (uUseToon == 1) {
-                // ramp 是「受光系数」，乘到基础色上得到该受光程度下的实际颜色；
-                // shade 提供 toon 的硬边界，让渐变被切成两段。
                 color = mix(ramp * base.rgb, base.rgb, shade);
             } else {
                 color = base.rgb * clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
@@ -178,11 +238,7 @@ void main() {
             color = base.rgb * clamp(ndl * 0.5 + 0.5, 0.0, 1.0);
         }
 
-        // 球面贴图（PMX sphere）：按视线方向做经纬映射。
-        // 注意：契约里 sphereTex 定义为「PMX 球面映射贴图」，这里实现的就是这个语义。
-        // VRM 后端目前把 MToon 的 rim 贴图也放进了这个槽位，
-        // 而 rim 贴图实际上是一维渐变（沿 X 方向按边缘光系数查表），
-        // 语义与球面映射不同 —— 已在交付报告中列为「与契约不符」项。
+        // 球面贴图（PMX sphere）：按视线方向做经纬映射（仅 PMX 使用）。
         if (uHasSphereTex == 1) {
             vec3 dir = normalize(-V);
             float su = atan(dir.z, dir.x) / (2.0 * kPi) + 0.5;
@@ -190,24 +246,9 @@ void main() {
             color *= texture(uSphereTex, vec2(su, sv)).rgb;
         }
 
-        // 边缘光：正面接近 1，掠射角接近 0，用菲涅耳项做衰减。
-        // MToon 的 rim 贴图是一维渐变，横轴 = 边缘光系数（越掠射越靠右），
-        // 不是球面映射——此前误把 rim 贴图按球面坐标采样，导致边缘光颜色错乱。
+        // 通用边缘光（PMX 不使用 MToon 的 UV 边缘光贴图，uHasRimTex 恒为 0）。
         float rim = pow(1.0 - max(dot(N, V), 0.0), max(uRimFresnelPower, 0.001));
-        vec3 rimColor = uRimColor;
-        if (uHasRimTex == 1) {
-            rimColor *= texture(uRimTex, vec2(clamp(rim, 0.0, 1.0), 0.5)).rgb;
-        }
-        color += rimColor * rim * uRimLightingMix;
-
-        // MatCap（球面高光）：把反射向量映射到球面贴图坐标，叠加到受光结果。
-        // 用于 VRM 的金属 / 眼睛 / 皮肤高光（VRM 1.0 matcapTexture / 0.x _SphereAdd）。
-        if (uHasMatcap == 1) {
-            vec3 R = reflect(-V, N);
-            float m = 2.0 * sqrt(R.x * R.x + R.y * R.y + (R.z + 1.0) * (R.z + 1.0));
-            vec2 matcapUv = R.xy / max(m, 1e-4) * 0.5 + 0.5;
-            color += texture(uMatcapTex, matcapUv).rgb * uMatcapColor;
-        }
+        color += uRimColor * rim * uRimLightingMix;
 
         // toon 高光：把连续高光切成阶梯，保留卡通的硬边。
         vec3 H = normalize(L + V);

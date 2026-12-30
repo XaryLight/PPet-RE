@@ -218,6 +218,8 @@ struct GltfMaterial {
     float shadingShiftFactor = 0.0f;
     float shadingToonyFactor = 0.9f;
     float parametricRimFresnelPowerFactor = 5.0f;
+    /// 边缘光菲涅耳抬升（VRM 1.0 的 parametricRimLiftFactor / VRM 0.x 的 _RimLift）。
+    float parametricRimLiftFactor = 0.0f;
 };
 
 /// 动画通道。

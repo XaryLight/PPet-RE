@@ -45,6 +45,13 @@ struct Material {
     bool useToon = true;
     bool unlit = false;     ///< KHR_materials_unlit
     bool doubleSided = true;
+    /// 是否为 VRM MToon 材质（走与 PMX 不同的官方 MToon 着色公式：
+    /// 阴影/rim 贴图按 UV 采样、shadingShift/Toony 阈值映射、matcap 视图空间投影等）。
+    bool mtoon = false;
+    /// MToon 边缘光菲涅耳抬升（_RimLift / parametricRimLiftFactor）。
+    float rimLift = 0.0f;
+    /// MToon 光照颜色衰减（_LightColorAttenuation / lightColorAttenuation）。
+    float lightColorAttenuation = 0.0f;
 
     /// glTF alpha 模式：决定片元着色器是否做 alphaTest、以及是否写深度。
     /// VRM 0.x 的头发/睫毛/裙边大量使用 MASK（镂空贴图），缺失会导致渲染成实心块。

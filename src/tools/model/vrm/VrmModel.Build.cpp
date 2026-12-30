@@ -641,10 +641,14 @@ void VrmModel::BuildMaterials() {
         mat.alphaCutoff = src.alphaCutoff;
 
         if (src.hasMtoon) {
+            // 走 MToon 官方着色路径（区别于 PMX 的一维 toon ramp 语义）。
+            mat.mtoon = true;
             mat.shadeColor = src.shadeColorFactor;
             mat.rimColor = src.rimColorFactor;
             mat.rimLightingMix = src.rimLightingMixFactor;
             mat.rimFresnelPower = src.parametricRimFresnelPowerFactor;
+            mat.rimLift = src.parametricRimLiftFactor;
+            mat.lightColorAttenuation = src.lightColorAttenuation;
             mat.shadeShift = src.shadingShiftFactor;
             mat.shadeToony = src.shadingToonyFactor;
             mat.outlineColor = src.outlineColorFactor;
