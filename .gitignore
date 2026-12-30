@@ -71,3 +71,6 @@ verify_report/
 RE_EVALUATION_RENDER_UX.md
 PROJECT_EVALUATION.md
 directory_tree.txt
+
+# ===== 发布构建产物（dist/ 下为 Release 打包目录与 zip）=====
+/dist/
