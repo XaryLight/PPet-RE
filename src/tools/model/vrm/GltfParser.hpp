@@ -220,6 +220,9 @@ struct GltfMaterial {
     float parametricRimFresnelPowerFactor = 5.0f;
     /// 边缘光菲涅耳抬升（VRM 1.0 的 parametricRimLiftFactor / VRM 0.x 的 _RimLift）。
     float parametricRimLiftFactor = 0.0f;
+    /// 间接光均衡（VRM 1.0 的 giEqualizationFactor）：把暗部向受光拉近，
+    /// 让背光面不至于死黑（对齐 TouhouVRM_C 的 giEqualization 提升）。
+    float giEqualizationFactor = 0.9f;
 };
 
 /// 动画通道。

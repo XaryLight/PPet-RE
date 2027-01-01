@@ -916,6 +916,7 @@ void SkinnedMeshRenderer::ApplyMaterial(const Material& material) {
     shader_->SetInt("uMtoon", material.mtoon ? 1 : 0);
     shader_->SetFloat("uRimLift", material.rimLift);
     shader_->SetFloat("uLightColorAttenuation", material.lightColorAttenuation);
+    shader_->SetFloat("uGiEqualization", material.giEqualization);
 
     // 纹理绑定：索引越界或贴图无效时按「无贴图」处理。
     const bool hasBase = BindTexture(material.baseColorTex, 0);

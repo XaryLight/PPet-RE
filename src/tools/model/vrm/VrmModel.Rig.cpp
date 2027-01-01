@@ -560,6 +560,69 @@ void VrmModel::CollectSpringChains() {
         }
     }
 
+    // --- 腿部碰撞组自动补全 ------------------------------------------------
+    //
+    // 常见作者失误：尾巴/裙摆链条只绑定了大腿（upperLeg）碰撞组，漏掉小腿
+    // （lowerLeg）。模型物理上就会「尾巴嵌进小腿」。这里找出 humanoid 的
+    // 左右 upperLeg/lowerLeg 碰撞组对应的 collider 下标；若某条链已经绑定了
+    // 其中任意一个（说明作者意图是让它避开腿部），就把其余腿部碰撞组补上。
+    // 没有绑定任何腿部碰撞组的链（例如头发）不受影响，保留作者的原始语义。
+    std::vector<int> legColliders;
+    {
+        std::vector<int> legNodes;
+        const nlohmann::json* exts = JsonChild(root, "extensions");
+        const nlohmann::json* vrmExt =
+            exts != nullptr ? JsonChild(*exts, vrmVersion_ == 0 ? "VRM" : "VRMC_vrm") : nullptr;
+        const nlohmann::json* humanoid =
+            vrmExt != nullptr ? JsonChild(*vrmExt, "humanoid") : nullptr;
+        const nlohmann::json* humanBones =
+            humanoid != nullptr ? JsonValue(*humanoid, "humanBones") : nullptr;
+        auto isLegName = [](const std::string& name) {
+            return name == "leftUpperLeg" || name == "rightUpperLeg" ||
+                   name == "leftLowerLeg" || name == "rightLowerLeg";
+        };
+        if (humanBones != nullptr) {
+            if (humanBones->is_object()) {
+                for (auto it = humanBones->begin(); it != humanBones->end(); ++it) {
+                    if (isLegName(it.key())) legNodes.push_back(JsonInt(it.value(), "node", -1));
+                }
+            } else if (humanBones->is_array()) {
+                for (const auto& entry : *humanBones) {
+                    if (isLegName(JsonString(entry, "bone"))) {
+                        legNodes.push_back(JsonInt(entry, "node", -1));
+                    }
+                }
+            }
+        }
+        for (const ColliderGroup& group : groups) {
+            if (std::find(legNodes.begin(), legNodes.end(), group.node) == legNodes.end()) continue;
+            for (const int collider : group.colliders) {
+                if (std::find(legColliders.begin(), legColliders.end(), collider) ==
+                    legColliders.end()) {
+                    legColliders.push_back(collider);
+                }
+            }
+        }
+    }
+    auto completeLegColliders = [&](SpringChain& chain) {
+        if (legColliders.empty()) return;
+        bool hasLeg = false;
+        for (const int collider : chain.colliders) {
+            if (std::find(legColliders.begin(), legColliders.end(), collider) !=
+                legColliders.end()) {
+                hasLeg = true;
+                break;
+            }
+        }
+        if (!hasLeg) return;
+        for (const int collider : legColliders) {
+            if (std::find(chain.colliders.begin(), chain.colliders.end(), collider) ==
+                chain.colliders.end()) {
+                chain.colliders.push_back(collider);
+            }
+        }
+    };
+
     // --- 链条 --------------------------------------------------------------
     //
     // VRM 1.0：springs[].joints[] 逐关节描述，参数在关节级。
@@ -587,9 +650,30 @@ void VrmModel::CollectSpringChains() {
 
             const auto bones = item.find("bones");
             if (bones != item.end() && bones->is_array()) {
+                // VRM 0.x（UniVRM VRMSpringBone）的 bones[] 是**链的根骨骼**列表：
+                // 每条链沿子节点递归展开。旧实现把 bones[] 当成全部弹簧节点，
+                // 于是只模拟根骨、其余段不摆动（尾巴/长发僵直，容易贴进腿部）。
+                // 这里对每条根骨骼递归收集后代（去重），并给每段填同一组参数。
+                std::vector<int> chainNodes;
+                auto appendNode = [&](int node) {
+                    if (node < 0 || static_cast<std::size_t>(node) >= nodeCount) return;
+                    if (std::find(chainNodes.begin(), chainNodes.end(), node) != chainNodes.end()) {
+                        return;
+                    }
+                    chainNodes.push_back(node);
+                };
                 for (const auto& b : *bones) {
-                    const int node = JsonIntValue(b, -1);
-                    if (node < 0 || static_cast<std::size_t>(node) >= nodeCount) continue;
+                    const int root = JsonIntValue(b, -1);
+                    if (root < 0 || static_cast<std::size_t>(root) >= nodeCount) continue;
+                    if (std::find(chainNodes.begin(), chainNodes.end(), root) != chainNodes.end()) {
+                        continue;
+                    }
+                    appendNode(root);
+                    std::vector<int> descendants;
+                    CollectDescendants(root, descendants);
+                    for (const int child : descendants) appendNode(child);
+                }
+                for (const int node : chainNodes) {
                     chain.nodes.push_back(node);
                     chain.stiffness.push_back(stiffness);
                     chain.dragForce.push_back(dragForce);
@@ -611,6 +695,7 @@ void VrmModel::CollectSpringChains() {
                     }
                 }
             }
+            completeLegColliders(chain);
             springChains_.push_back(std::move(chain));
         }
         return;
@@ -672,6 +757,7 @@ void VrmModel::CollectSpringChains() {
                 }
             }
         }
+        completeLegColliders(chain);
         springChains_.push_back(std::move(chain));
     }
 }

@@ -649,6 +649,7 @@ void VrmModel::BuildMaterials() {
             mat.rimFresnelPower = src.parametricRimFresnelPowerFactor;
             mat.rimLift = src.parametricRimLiftFactor;
             mat.lightColorAttenuation = src.lightColorAttenuation;
+            mat.giEqualization = src.giEqualizationFactor;
             mat.shadeShift = src.shadingShiftFactor;
             mat.shadeToony = src.shadingToonyFactor;
             mat.outlineColor = src.outlineColorFactor;

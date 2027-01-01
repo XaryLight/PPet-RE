@@ -284,6 +284,7 @@ void TestVrmToSkinnedMesh() {
         CHECK(body.mtoon);
         CHECK(Near(body.rimLift, 0.25f));
         CHECK(Near(body.lightColorAttenuation, 0.4f));
+        CHECK(Near(body.giEqualization, 0.3f));
         // shadingShiftFactor / shadingToonyFactor
         CHECK(Near(body.shadeShift, 0.1f));
         CHECK(Near(body.shadeToony, 0.8f));
@@ -629,7 +630,9 @@ void TestVrm0() {
 
     // --- VRM 0.x 的 secondaryAnimation 弹簧骨 ---
     //
-    // boneGroups[].bones 是链条节点数组，碰撞体内联在 colliderGroups[].colliders 里。
+    // boneGroups[].bones 列出链的**根骨骼**，后代节点会递归展开为弹簧骨
+    // （测试素材只列根节点 3=hair，子节点 4=hairTip 应由展开得到）。
+    // 碰撞体内联在 colliderGroups[].colliders 里。
     CHECK(mesh.springBones.size() == 2);
     if (mesh.springBones.size() == 2) {
         const auto& first = mesh.springBones[0];

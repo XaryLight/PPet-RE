@@ -624,6 +624,8 @@ static void ApplyVrm0MaterialProperties(const nlohmann::json& root,
     mat.parametricRimLiftFactor = GetFloatOr(floats, "_RimLift", mat.parametricRimLiftFactor);
     mat.lightColorAttenuation =
         GetFloatOr(floats, "_LightColorAttenuation", mat.lightColorAttenuation);
+    // VRM 0.x 的 giEqualization（对齐 TouhouVRM_C：未指定时默认 0，无暗部均衡）。
+    mat.giEqualizationFactor = GetFloatOr(floats, "_GiEqualization", 0.0f);
     mat.indirectLightIntensity =
         GetFloatOr(floats, "_IndirectLightIntensity", mat.indirectLightIntensity);
 
@@ -732,6 +734,9 @@ mat.rimColorTexture = GetTextureRef(*mtoon, "rimColorTexture");
                     GetFloatOr(*mtoon, "parametricRimFresnelPowerFactor", 5.0f);
                 mat.parametricRimLiftFactor =
                     GetFloatOr(*mtoon, "parametricRimLiftFactor", 0.0f);
+                // 间接光均衡（VRM 1.0 giEqualizationFactor）：提升暗部。
+                mat.giEqualizationFactor =
+                    GetFloatOr(*mtoon, "giEqualizationFactor", 0.9f);
                 // MatCap（球面高光贴图）：VRM 1.0 MToon 的 matcapTexture 与颜色因子。
                 mat.matcapTexture = GetTextureRef(*mtoon, "matcapTexture");
                 GetVec3(*mtoon, "matcapFactor", mat.matcapFactor);

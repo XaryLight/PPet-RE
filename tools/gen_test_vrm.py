@@ -378,6 +378,7 @@ def build_vrm10():
                         "parametricRimFresnelPowerFactor": 5.0,
                         "parametricRimLiftFactor": 0.25,
                         "lightColorAttenuation": 0.4,
+                        "giEqualizationFactor": 0.3,
                         "shadingShiftFactor": 0.1,
                         "shadingToonyFactor": 0.8,
                         "outlineWidthMode": "worldCoordinates",
@@ -644,7 +645,7 @@ def build_vrm0():
                 "secondaryAnimation": {
                     "boneGroups": [{
                         "name": "hair",
-                        "bones": [3, 4],
+                        "bones": [3],
                         "colliderGroups": [0],
                         "stiffiness": 1.0,
                         "dragForce": 0.5,

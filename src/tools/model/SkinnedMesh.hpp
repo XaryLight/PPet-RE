@@ -52,6 +52,8 @@ struct Material {
     float rimLift = 0.0f;
     /// MToon 光照颜色衰减（_LightColorAttenuation / lightColorAttenuation）。
     float lightColorAttenuation = 0.0f;
+    /// MToon 间接光均衡（giEqualizationFactor）：把暗部向受光拉近。
+    float giEqualization = 0.0f;
 
     /// glTF alpha 模式：决定片元着色器是否做 alphaTest、以及是否写深度。
     /// VRM 0.x 的头发/睫毛/裙边大量使用 MASK（镂空贴图），缺失会导致渲染成实心块。

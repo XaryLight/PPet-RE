@@ -108,9 +108,10 @@ uniform int uHasRimTex;
 uniform int uAlphaTest;     ///< 1 = MASK 模式，按 alphaCutoff 丢弃片元
 uniform float uAlphaCutoff; ///< MASK 模式的 alpha 阈值
 uniform vec3 uMatcapColor;  ///< MatCap 颜色因子
-uniform int uMtoon;         ///< 1 = VRM MToon 官方着色路径（对齐 UniVRM VRM/MToon）
+uniform int uMtoon;         ///< 1 = VRM MToon 着色路径（对齐 TouhouVRM_C / UniVRM VRM/MToon）
 uniform float uRimLift;     ///< MToon 边缘光菲涅耳抬升（_RimLift / parametricRimLiftFactor）
 uniform float uLightColorAttenuation; ///< MToon 光照颜色去饱和（_LightColorAttenuation）
+uniform float uGiEqualization;        ///< MToon 间接光均衡（giEqualizationFactor）
 
 uniform sampler2D uBaseColorTex;   // 单元 0
 uniform sampler2D uToonRampTex;    // 单元 1
@@ -163,16 +164,17 @@ void main() {
         vec2 uv = vec2(vUv.x, 1.0 - vUv.y);  // 模型 UV 左上原点 -> GL 纹理左下原点
         float dotNL = dot(N, L);
 
-        // 光照强度阈值映射（官方：shift 与 toony 定义 [min,max] 阈值区间）。
-        // 本引擎没有 Unity 阴影贴图，lightAttenuation / shadingGrade 取 1，
-        // 于是 (dotNL*0.5+0.5)*2-1 化简为 dotNL。
-        float lightIntensity = dotNL;
-        float maxIntensityThreshold = mix(1.0, uShadeShift, uShadeToony);
-        float minIntensityThreshold = uShadeShift;
-        lightIntensity = clamp(
-            (lightIntensity - minIntensityThreshold) /
-                max(1e-4, maxIntensityThreshold - minIntensityThreshold),
-            0.0, 1.0);
+        // 光照强度（对齐 TouhouVRM_C 的 toon_lit）：半兰伯特 + ShadeShift，
+        // 用 smoothstep 在 shadeToony 定义的宽度内做两级明暗过渡，
+        // 再由 giEqualization 把暗部向受光拉近（避免背光面死黑）。
+        float bb = dotNL * 0.5 + 0.5 + uShadeShift * 0.5;
+        float toony = clamp(uShadeToony, 0.0, 0.98);
+        float stepWidth = max(1.0 - toony, 0.02);
+        float lightIntensity =
+            smoothstep(0.5 - stepWidth * 0.5, 0.5 + stepWidth * 0.5, bb);
+        if (uGiEqualization > 0.001) {
+            lightIntensity += uGiEqualization * (1.0 - lightIntensity);
+        }
 
         // 基础色 / 阴影色：shade = _ShadeColor * _ShadeTexture(UV * mainTex)
         vec3 shadeTex = uHasToonRamp == 1 ? texture(uToonRampTex, uv).rgb : vec3(1.0);
