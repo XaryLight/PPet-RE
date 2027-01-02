@@ -1098,11 +1098,8 @@ void PmxModel::Render(const RenderContext& ctx) {
     const Mat4 viewProj = ComputeViewProjection(width, height, 1.0f);
     renderer_.Draw(viewProj, skinningMatrices_, kLightDir);
     drawCalls_ += mesh_.subMeshes.size();
-    if (hasOutline_) {
-        // widthScale=1：描边宽度已经在材质里换算成世界单位。
-        renderer_.DrawOutline(viewProj, skinningMatrices_, kLightDir, 1.0f);
-        drawCalls_ += mesh_.subMeshes.size();
-    }
+    // 描边（outline）已按要求关闭：只画本体 pass，不再调用 DrawOutline。
+    // 材质里的 outlineWidth / outlineColor 解析字段保留（供诊断与将来开关使用）。
 }
 
 std::vector<std::string> PmxModel::MotionNames() const {
